@@ -391,7 +391,37 @@ static Node *range_limit(Node *root, Boundary point, int end) {
   return child ? child : after_subtree(root, point.node);
 }
 
-static ZxValue range_string(ZxRuntime *r, Boundary a, Boundary b) {
+/* Selection exposes rendered spaces, while Range exposes the original UTF-16
+ * units. Keep the collapse state across adjacent inline text nodes. */
+static ZxValue selected_text(ZxRuntime *r, Node *node, ZxValue text, size_t from,
+                             size_t to, int *space) {
+  char mode[CSS_VALUE] = "";
+  style_value(r, parent(node), "white-space-collapse", mode);
+  if (token_in("preserve break-spaces", mode)) {
+    *space = 0;
+    return text_slice(r, text, from, to);
+  }
+  int lines = !strcmp(mode, "preserve-breaks");
+  uint16_t *units = malloc((to - from) * sizeof *units);
+  if (!units) {
+    page_error("Cannot allocate selection text");
+  }
+  size_t length = 0;
+  for (size_t i = from; i < to; i++) {
+    uint16_t c = text.heap->text[i];
+    int blank = c < 128 && css_blank(c) && !(lines && c == '\n');
+    if (!blank || !*space) {
+      units[length++] = blank ? ' ' : c;
+    }
+    *space = blank;
+  }
+  ZxValue value = zx_string(r, units, length);
+  free(units);
+  return value;
+}
+
+static ZxValue boundary_text(ZxRuntime *r, Boundary a, Boundary b, int rendered) {
+  int space = 0;
   Node *root = range_common(a.node, b.node);
   Node *start = range_limit(root, a, 0), *stop = range_limit(root, b, 1);
   ZxValue result = zx_utf8(r, "");
@@ -400,11 +430,26 @@ static ZxValue range_string(ZxRuntime *r, Boundary a, Boundary b) {
       continue;
     }
     ZxValue text = text_content(r, n);
-    result = zx_join_strings(r, result,
-                             text_slice(r, text, n == a.node ? a.offset : 0,
-                                        n == b.node ? b.offset : text.heap->length));
+    size_t from = n == a.node ? a.offset : 0;
+    size_t to = n == b.node ? b.offset : text.heap->length;
+    if (from < to) {
+      ZxValue part = rendered ? selected_text(r, n, text, from, to, &space)
+                              : text_slice(r, text, from, to);
+      result = zx_join_strings(r, result, part);
+    }
   }
   return result;
+}
+
+static ZxValue range_string(ZxRuntime *r, Boundary a, Boundary b) {
+  return boundary_text(r, a, b, 0);
+}
+
+static ZxValue selection_string(ZxRuntime *r, Boundary a, Boundary b) {
+  page_open();
+  ZxValue text = boundary_text(r, a, b, 1);
+  page_close();
+  return text;
 }
 
 /* Only the paths down to the two endpoints can be partially contained.
@@ -753,7 +798,7 @@ static ZxValue selection_method(ZxRuntime *r, ZxValue object, const char *name,
     return zx_void();
   }
   if (!strcmp(name, "toString")) {
-    return state ? range_string(r, endpoint(state, 0), endpoint(state, 1))
+    return state ? selection_string(r, endpoint(state, 0), endpoint(state, 1))
                  : zx_utf8(r, "");
   }
   if (!strcmp(name, "deleteFromDocument")) {

@@ -35,6 +35,13 @@ static ZxValue range_rects(ZxRuntime *r, Boundary a, Boundary b, int mode) {
     size_t from = n == a.node ? a.offset : 0, to = n == b.node ? b.offset : SIZE_MAX;
     for (size_t i = n->box_slot; i < page.box_count && page.boxes[i].node == n; i++) {
       const LayoutBox *box = &page.boxes[i];
+      /* Leading spaces collapsed against a preceding inline still have a
+       * zero-width range at the first visible caret of this text node. */
+      if (i == n->box_slot && box->stop_end &&
+          to < page.stops[box->stop_start].offset &&
+          style_is(r, parent(n), "white-space-collapse", "collapse")) {
+        to = page.stops[box->stop_start].offset;
+      }
       for (size_t k = box->run_start; k < box->run_end; k++) {
         const TextRun *run = &page.runs[k];
         size_t start = page.stops[run->first].offset,
