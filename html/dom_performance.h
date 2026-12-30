@@ -58,9 +58,9 @@ static double timing_endpoint(ZxRuntime *r, ZxValue timeline, ZxValue legacy,
   }
   for (size_t i = timeline.heap->length; i; i--) {
     ZxValue entry = timeline.heap->items[i - 1];
-    if (zx_same_value(field(r, entry, "entryType"), mark) &&
-        zx_same_value(field(r, entry, "name"), name)) {
-      return field(r, entry, "startTime").number;
+    if (zx_same_value(library_field(r, entry, "entryType"), mark) &&
+        zx_same_value(library_field(r, entry, "name"), name)) {
+      return library_field(r, entry, "startTime").number;
     }
   }
   dom_exception(r, "SyntaxError", "unknown performance mark");
@@ -102,10 +102,11 @@ static ZxValue timing_measure(ZxRuntime *r, ZxValue timeline, ZxValue prototype,
 }
 
 static void timing_insert(ZxRuntime *r, ZxValue timeline, ZxValue entry) {
-  double start = field(r, entry, "startTime").number;
+  double start = library_field(r, entry, "startTime").number;
   size_t i = timeline.heap->length;
   push(r, timeline, entry);
-  while (i && field(r, timeline.heap->items[i - 1], "startTime").number > start) {
+  while (i &&
+         library_field(r, timeline.heap->items[i - 1], "startTime").number > start) {
     timeline.heap->items[i] = timeline.heap->items[i - 1];
     i--;
   }
@@ -144,8 +145,9 @@ static ZxValue timing_filter(ZxRuntime *r, ZxValue timeline, ZxValue operation,
   for (size_t i = 0; i < timeline.heap->length; i++) {
     ZxValue item = timeline.heap->items[i];
     int match =
-        (type.type == ZX_VOID || zx_same_value(type, field(r, item, "entryType"))) &&
-        (name.type == ZX_VOID || zx_same_value(name, field(r, item, "name")));
+        (type.type == ZX_VOID ||
+         zx_same_value(type, library_field(r, item, "entryType"))) &&
+        (name.type == ZX_VOID || zx_same_value(name, library_field(r, item, "name")));
     if (clear && !match) {
       timeline.heap->items[kept++] = item;
     } else if (!clear && match) {
@@ -208,7 +210,7 @@ static ZxValue timing_query(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     size_t kept = 0;
     for (size_t i = 0; i < result.heap->length; i++) {
       ZxValue entry = result.heap->items[i];
-      if (!zx_same_value(field(r, entry, "entryType"), type)) {
+      if (!zx_same_value(library_field(r, entry, "entryType"), type)) {
         result.heap->items[kept++] = entry;
       }
     }

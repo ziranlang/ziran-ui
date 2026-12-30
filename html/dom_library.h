@@ -162,7 +162,7 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   if (!strcmp(action, "media unlock")) {
     Node *node = unwrap(args[1]);
     ZxValue pair[] = {args[1], field(r, node->media, "player")};
-    zx_call(r, media_library(r, node, "unlock"), pair, 2);
+    library_call(r, media_library(r, node, "unlock"), pair, 2);
     return zx_void();
   }
   if (!strcmp(action, "library")) { /* What another script has for the engine. */
@@ -274,7 +274,9 @@ static int run_library(ZxRuntime *r, Node *doc, ZxValue fields, ZxValue flags,
   ZxValue live[] = {zx_void(), library_values(r, doc)}, *result = &live[0];
   ZxRoots roots = {r->roots, live, 2};
   r->roots = &roots;
+  HeldHeap held = hold_heap(r);
   if (!run_entry(r, doc->self, append_script(r, &image), result)) {
+    release_heap(r, held);
     zx_throw(r, *result);
   }
   if (live[1].type == ZX_VOID) {
@@ -299,6 +301,7 @@ static int run_library(ZxRuntime *r, Node *doc, ZxValue fields, ZxValue flags,
       zx_set(r, fields, key, value);
     }
   }
+  release_heap(r, held);
   r->roots = roots.parent;
   return 1;
 }

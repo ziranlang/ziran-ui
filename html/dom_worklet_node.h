@@ -228,8 +228,9 @@ static void worklet_unit(ZxRuntime *r, OfflineContext *ctx, AudioUnit *u,
     u->names[i] = zx_to_utf8(r, part[0]);
   }
   ZxValue lists[] = {names, units};
-  define_hidden(r, node, "parameters",
-                zx_call(r, library_value(r, active_page(r), "_paramMap"), lists, 2), 0);
+  define_hidden(
+      r, node, "parameters",
+      library_call(r, library_value(r, active_page(r), "_paramMap"), lists, 2), 0);
   ZxValue channel = message_channel(r, zx_void(), NULL, 0),
           peer = field(r, channel, "port2");
   define_hidden(r, node, "port", field(r, channel, "port1"), 0);

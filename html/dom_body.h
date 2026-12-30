@@ -8,6 +8,7 @@ enum { RESPONSE_JSON = BLOB_READERS, RESPONSE_BLOB, RESPONSE_FORM, RESPONSE_READ
 
 /* What the script of a library returns as NAME, and whether that library runs. */
 static ZxValue library_value(ZxRuntime *r, Node *doc, const char *name);
+
 static int library_runs(ZxRuntime *r, Node *doc);
 
 static Node *active_page(ZxRuntime *r) {
@@ -17,7 +18,7 @@ static Node *active_page(ZxRuntime *r) {
 /* ACTION is one of those of _body in library/streams.js. */
 static ZxValue body_stream(ZxRuntime *r, const char *action, ZxValue value) {
   ZxValue args[] = {zx_utf8(r, action), value};
-  return zx_call(r, library_value(r, active_page(r), "_body"), args, 2);
+  return library_call(r, library_value(r, active_page(r), "_body"), args, 2);
 }
 
 static int is_stream(ZxRuntime *r, ZxValue value) {
@@ -42,7 +43,7 @@ static int body_used(ZxRuntime *r, ZxValue state) {
 static void require_unused_body(ZxRuntime *r, ZxValue state) {
   ZxValue stream = state.heap->items[BODY_STREAM];
   if (body_used(r, state) ||
-      (stream.type != ZX_VOID && zx_truth(field(r, stream, "locked")))) {
+      (stream.type != ZX_VOID && zx_truth(library_field(r, stream, "locked")))) {
     dom_exception(r, "TypeError", "body already consumed");
   }
 }

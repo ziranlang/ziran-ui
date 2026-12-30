@@ -326,7 +326,7 @@ static ZxValue media_method(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     if (!strncasecmp(name, "video/webm", 10) || !strncasecmp(name, "audio/webm", 10)) {
       free(type);
       ZxValue given = zx_text(r, args[0]);
-      return zx_call(r, media_library(r, node, "canPlay"), &given, 1);
+      return library_call(r, media_library(r, node, "canPlay"), &given, 1);
     }
     char *params = strchr(type, ';');
     if (params) {

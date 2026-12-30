@@ -115,7 +115,7 @@ static void time_input(ZxRuntime *r, Node *page, ZxValue event, double start) {
     if (kinds[i]) {
       ZxValue args[] = {zx_utf8(r, kinds[i]), event, zx_number(start - origin),
                         zx_number(end - origin), zx_number(duration)};
-      zx_call(r, library_value(r, page, "_timeInput"), args, 5);
+      library_call(r, library_value(r, page, "_timeInput"), args, 5);
     }
   }
 }

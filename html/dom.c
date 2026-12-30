@@ -648,6 +648,47 @@ static ZxValue field(ZxRuntime *r, ZxValue object, const char *name) {
   return zx_get(r, object, zx_utf8(r, name));
 }
 
+/* When the next collection would have been. */
+typedef struct {
+  size_t count, bytes;
+  int paused;
+} HeldHeap;
+
+/* The engine needs its scripts in the middle of its work, when it has values that only
+ * its C code knows. So nothing is collected while one of them runs. */
+static HeldHeap hold_heap(ZxRuntime *r) {
+  HeldHeap held = {r->next_collection, r->next_collection_bytes, r->collection_paused};
+  r->collection_paused = 1;
+  r->next_collection = SIZE_MAX;
+  r->next_collection_bytes = 0;
+  return held;
+}
+
+static void release_heap(ZxRuntime *r, HeldHeap held) {
+  r->collection_paused = held.paused;
+  r->next_collection = held.count;
+  r->next_collection_bytes = held.bytes;
+}
+
+/* Calls FN of a script of the engine. */
+static ZxValue library_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                            size_t count) {
+  ZxValue result;
+  HeldHeap held = hold_heap(r);
+  int done = zx_protected_call(r, fn, args, count, &result);
+  release_heap(r, held);
+  if (!done) {
+    zx_throw(r, result);
+  }
+  return result;
+}
+
+/* The part NAME of an object that a script of the engine made. */
+static ZxValue library_field(ZxRuntime *r, ZxValue object, const char *name) {
+  ZxValue args[] = {object, zx_utf8(r, name), object};
+  return library_call(r, zx_builtin(r, ZX_BUILTIN_PROPERTY_GET), args, 3);
+}
+
 static void put(ZxRuntime *r, ZxValue object, const char *name, ZxValue value) {
   zx_set(r, object, zx_utf8(r, name), value);
 }

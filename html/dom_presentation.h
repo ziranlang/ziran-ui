@@ -261,7 +261,7 @@ static ZxValue fullscreen_action(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     reason = "element cannot enter fullscreen";
     if (!policy_enabled(r, doc, "fullscreen", NULL)) {
       ZxValue feature = zx_utf8(r, "fullscreen");
-      zx_call(r, library_value(r, doc, "_refused"), &feature, 1);
+      library_call(r, library_value(r, doc, "_refused"), &feature, 1);
     }
   } else {
     if (!doc->transient_activation) {

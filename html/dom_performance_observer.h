@@ -125,7 +125,7 @@ static void timing_publish(ZxRuntime *r, ZxValue window, ZxValue entry) {
   if (!list.heap->length) {
     return;
   }
-  unsigned type = timing_type(r, field(r, entry, "entryType"));
+  unsigned type = timing_type(r, library_field(r, entry, "entryType"));
   for (size_t i = 0; i < list.heap->length; i++) {
     ZxValue *slots = timing_state(r, list.heap->items[i], HOST_TIMING_KEY).heap->items;
     if ((unsigned)slots[PO_TYPES].number & type) {
@@ -201,13 +201,14 @@ static ZxValue timing_observer_method(ZxRuntime *r, ZxValue fn, const ZxValue *a
   slots[PO_TYPES] = zx_number(mask);
   if (mask & (timing_type(r, zx_utf8(r, "paint")) |
               timing_type(r, zx_utf8(r, "largest-contentful-paint")))) {
-    zx_call(r, library_value(r, unwrap(window[PERF_DOCUMENT]), "_watchPaint"), NULL, 0);
+    library_call(r, library_value(r, unwrap(window[PERF_DOCUMENT]), "_watchPaint"),
+                 NULL, 0);
   }
   if (mode == 1 && buffered) {
     ZxValue timeline = window[PERF_TIMELINE];
     for (size_t i = 0; i < timeline.heap->length; i++) {
       ZxValue entry = timeline.heap->items[i];
-      if (zx_same_value(type, field(r, entry, "entryType"))) {
+      if (zx_same_value(type, library_field(r, entry, "entryType"))) {
         timing_enqueue(r, slots, entry);
       }
     }

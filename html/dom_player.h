@@ -16,7 +16,7 @@ static ZxValue media_library(ZxRuntime *r, Node *node, const char *name) {
 static ZxValue ask_player(ZxRuntime *r, Node *node, const char *name, ZxValue one,
                           ZxValue two, ZxValue three) {
   ZxValue args[] = {field(r, node->media, "player"), zx_utf8(r, name), one, two, three};
-  return zx_call(r, media_library(r, node, "ask"), args, 5);
+  return library_call(r, media_library(r, node, "ask"), args, 5);
 }
 
 static int has_player(ZxRuntime *r, Node *node) {
@@ -80,7 +80,7 @@ static void player_broken(ZxRuntime *r, Node *node) {
 /* Plays the WebM file in BYTES. 0 if it has nothing that can be decoded. */
 static int open_player(ZxRuntime *r, Node *node, ZxValue url, ZxValue bytes) {
   ZxValue pair[] = {bytes, node->self};
-  ZxValue player = zx_call(r, media_library(r, node, "open"), pair, 2);
+  ZxValue player = library_call(r, media_library(r, node, "open"), pair, 2);
   if (player.type != ZX_OBJECT) {
     return 0;
   }
@@ -120,7 +120,7 @@ static int is_media_source(ZxRuntime *r, ZxValue value) {
     return 0;
   }
   ZxValue test = field(r, library_value(r, active_page(r), "_media"), "isSource");
-  return zx_truth(zx_call(r, test, &value, 1));
+  return zx_truth(library_call(r, test, &value, 1));
 }
 
 /* Plays the MediaSource that URL stands for. -1 if that is not one. */
@@ -129,7 +129,7 @@ static int attach_source(ZxRuntime *r, Node *node, ZxValue url, ZxValue source) 
     return -1;
   }
   ZxValue pair[] = {source, node->self};
-  ZxValue player = zx_call(r, media_library(r, node, "attach"), pair, 2);
+  ZxValue player = library_call(r, media_library(r, node, "attach"), pair, 2);
   if (player.type != ZX_OBJECT) {
     return 0;
   }
