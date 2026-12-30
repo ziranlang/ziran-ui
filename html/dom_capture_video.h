@@ -56,6 +56,7 @@ static void disconnect_capture(ZxRuntime *r, Node *node) {
 
 static void pause_capture(ZxRuntime *r, Node *node) {
   disconnect_capture(r, node);
+  put(r, node->media, "soundTask", zx_void());
   put(r, node->media, "output", zx_void());
   put(r, node->media, "paused", zx_boolean(1));
   settle_play(r, node, "AbortError");
@@ -236,6 +237,8 @@ static void select_capture(ZxRuntime *r, Node *node, ZxValue track) {
   schedule_capture(r, node, 1);
 }
 
+static int start_stream_sound(ZxRuntime *, Node *);
+
 static ZxValue play_capture(ZxRuntime *r, Node *node) {
   ZxValue media = node->media, promise = zx_promise_new(r);
   ZxValue promises = field(r, media, "playPromises");
@@ -264,6 +267,7 @@ static ZxValue play_capture(ZxRuntime *r, Node *node) {
       field(r, media, "error").type == ZX_NULL && attribute(node, "src")) {
     return promise;
   }
+  int heard = start_stream_sound(r, node);
   ZxValue tracks = field(r, media, "videoTracks");
   for (size_t i = 0; i < tracks.heap->length; i++) {
     ZxValue track = tracks.heap->items[i];
@@ -272,7 +276,8 @@ static ZxValue play_capture(ZxRuntime *r, Node *node) {
       return promise;
     }
   }
-  if (attribute(node, "src") || field(r, media, "error").type == ZX_OBJECT) {
+  if (!heard &&
+      (attribute(node, "src") || field(r, media, "error").type == ZX_OBJECT)) {
     settle_play(r, node, "NotSupportedError");
     put(r, media, "paused", zx_boolean(1));
   }

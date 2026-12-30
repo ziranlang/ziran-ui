@@ -94,6 +94,10 @@ enum {
   HOST_ENCODED_VIDEO_KEY,
   HOST_VIDEO_COLOR_KEY,
   HOST_VIDEO_FRAME_KEY,
+  HOST_PEER_VIDEO_KEY, /* encoded frames of peer connections */
+  HOST_PEER_AUDIO_KEY,
+  HOST_WORKER_KEY,
+  HOST_WORKER_PAGE, /* where the scripts of the engine run in a worker */
   HOST_MEDIA_TRACK_KEY,
   HOST_MEDIA_STREAM_KEY,
   HOST_VIDEO_QUALITY_KEY,

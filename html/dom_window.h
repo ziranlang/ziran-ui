@@ -290,6 +290,7 @@ static void create_window(ZxRuntime *r, Node *doc, ZxValue proxy, DocumentLoad *
   library_members(r, doc, fields);
   highlight_globals(r, fields, css);
   codec_globals(r, doc, fields);
+  peer_frame_globals(r, fields);
   capture_globals(r, fields);
   media_globals(r, fields);
   text_track_globals(r, fields);

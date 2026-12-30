@@ -9,12 +9,15 @@ typedef struct {
   ZxRuntime *owner;
   ZxValue handle, url, name, source, clients, endpoints;
   ZxValue scope, ports;
+  ZxValue relays; /* functions of the owner that transforms in the worker call */
   int module, shared, extended, credentials, started, entered, closed, terminated;
   double timer;
   WorkerAgent *agent;
 } WorkerRealm;
 
 static void worker_globals(ZxRuntime *, ZxValue);
+static void peer_frame_globals(ZxRuntime *, ZxValue);
+static void worker_stream_globals(ZxRuntime *, ZxValue);
 static void schedule_worker(WorkerRealm *, double);
 
 static void trace_worker(void *data, void (*mark)(ZxValue)) {
@@ -24,6 +27,7 @@ static void trace_worker(void *data, void (*mark)(ZxValue)) {
   mark(w->source);
   mark(w->clients);
   mark(w->endpoints);
+  mark(w->relays);
 }
 
 static int worker_closed(WorkerRealm *w) {
@@ -359,6 +363,8 @@ static int load_worker(WorkerRealm *w, int worklet) {
     init_timers(r, scope);
     worker_globals(r, scope);
     blob_constructors(r, scope);
+    peer_frame_globals(r, scope);
+    worker_stream_globals(r, scope);
   }
   w->started = 1;
   return 1;
@@ -539,6 +545,10 @@ static ZxValue worker_constructor(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     put(r, client, "postMessage", zx_native_closure(r, worker_post, &w->handle, 1));
     put(r, client, "terminate", zx_native_closure(r, worker_terminate, &w->handle, 1));
   }
+  ZxValue identity[] = {hidden_state(r, client),
+                        host_state(r).heap->items[HOST_WORKER_KEY],
+                        zx_utf8(r, "Object"), w->handle};
+  zx_call(r, zx_builtin(r, ZX_BUILTIN_STATE_SET), identity, 4);
   push(r, w->clients, client);
   schedule_worker(w, 0);
   return client;

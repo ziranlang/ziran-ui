@@ -1,3 +1,5 @@
+static ZxValue copy_peer_frame(ZxRuntime *, ZxValue, ZxValue, unsigned, int);
+
 /* Preserve cycles and shared references in structured data. Host objects
  * require explicit serialization support and cannot be copied by reference. */
 static ZxValue clone_item(ZxRuntime *r, ZxValue source, ZxValue seen, unsigned depth,
@@ -46,6 +48,12 @@ static ZxValue clone_item(ZxRuntime *r, ZxValue source, ZxValue seen, unsigned d
     push(r, seen, source);
     push(r, seen, copy);
     return copy;
+  }
+  ZxValue frame = copy_peer_frame(r, source, seen, depth, copy_strings);
+  if (frame.type != ZX_VOID) {
+    push(r, seen, source);
+    push(r, seen, frame);
+    return frame;
   }
   if (source.type != ZX_ARRAY && source.type != ZX_OBJECT) {
     dom_exception(r, "DataCloneError", "value is not serializable");

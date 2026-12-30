@@ -275,7 +275,10 @@ static ZxValue make_canvas_track(ZxRuntime *r, Canvas *canvas, double rate,
       original.type == ZX_OBJECT
           ? field(r, original, "settings")
           : canvas_dimensions_record(r, canvas->width, canvas->height, rate, 0));
-  return make_track(r, capture_fields(r, canvas), "CanvasCaptureMediaStreamTrack", data,
+  int remote = original.type == ZX_OBJECT && zx_truth(field(r, original, "remote"));
+  put(r, data, "remote", zx_boolean(remote));
+  return make_track(r, capture_fields(r, canvas),
+                    remote ? "MediaStreamTrack" : "CanvasCaptureMediaStreamTrack", data,
                     "video", original);
 }
 

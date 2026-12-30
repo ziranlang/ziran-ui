@@ -831,6 +831,7 @@ static ZxValue new_event(ZxRuntime *, const char *, const char *);
 #include "dom_track_load.h"
 #include "dom_player.h"
 #include "dom_wave.h"
+#include "dom_stream_sound.h"
 #include "dom_live_audio.h"
 #include "dom_socket.h"
 #include "dom_presentation.h"
@@ -846,6 +847,7 @@ static ZxValue new_event(ZxRuntime *, const char *, const char *);
 #include "dom_highlight.h"
 #include "dom_codec.h"
 #include "dom_media_codecs.h"
+#include "dom_peer.h"
 #include "dom_gpu_errors.h"
 #include "dom_gpu.h"
 #include "dom_window.h"
@@ -2191,6 +2193,10 @@ void html_dom_install(ZxRuntime *r) {
                        [HOST_ENCODED_AUDIO_KEY] = zx_object(r, NULL, NULL, 0),
                        [HOST_ENCODED_VIDEO_KEY] = zx_object(r, NULL, NULL, 0),
                        [HOST_VIDEO_FRAME_KEY] = zx_object(r, NULL, NULL, 0),
+                       [HOST_PEER_VIDEO_KEY] = zx_object(r, NULL, NULL, 0),
+                       [HOST_PEER_AUDIO_KEY] = zx_object(r, NULL, NULL, 0),
+                       [HOST_WORKER_KEY] = zx_object(r, NULL, NULL, 0),
+                       [HOST_WORKER_PAGE] = zx_void(),
                        [HOST_MEDIA_TRACK_KEY] = zx_object(r, NULL, NULL, 0),
                        [HOST_MEDIA_STREAM_KEY] = zx_object(r, NULL, NULL, 0),
                        [HOST_VIDEO_QUALITY_KEY] = zx_object(r, NULL, NULL, 0),

@@ -12,6 +12,7 @@ static void timing_add(ZxRuntime *, Node *, ZxValue);
 static ZxValue open_media_codec(ZxRuntime *, const ZxValue *);
 static ZxValue run_media_codec(ZxRuntime *, const ZxValue *);
 static ZxValue source_pixels(ZxRuntime *, const ZxValue *);
+static ZxValue run_peer(ZxRuntime *, const ZxValue *);
 
 /* Keeps the screen on for a page, or stops that. X11 does it for as long as the
  * connection is open. Without a display there is no screen to keep on. */
@@ -100,8 +101,7 @@ static ZxValue recorded_sound(ZxRuntime *r, ZxValue data, double place, double r
     }
     n++;
   }
-  ZxValue pair[] = {zx_number(place),
-                    zx_numeric_array(r, ZX_TA_F32, out, n * 2 * sizeof *out)};
+  ZxValue pair[] = {zx_number(place), zx_numeric_array(r, ZX_TA_F32, out, n * 2)};
   free(out);
   return zx_array(r, pair, 2);
 }
@@ -112,6 +112,13 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   Node *page = unwrap(fn.heap->items[0]);
   char action[32];
   member_name(args[0], action);
+  if (!strcmp(action, "peer")) {
+    ZxValue given[7] = {{0}};
+    for (size_t i = 0; i < 7; i++) {
+      given[i] = i + 1 < count ? args[i + 1] : zx_void();
+    }
+    return run_peer(r, given);
+  }
   if (!strcmp(action, "task")) {
     return queue_task(r, args[1], zx_array(r, NULL, 0), 0, 0, 0);
   }

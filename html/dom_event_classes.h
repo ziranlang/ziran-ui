@@ -80,6 +80,11 @@ static const struct {
     {"RTCDTMFToneChangeEvent", "Event", "tone=", ""},
     {"RTCPeerConnectionIceErrorEvent", "Event",
      "address=text? errorCode=u16! errorText= port=u16? url=", ""},
+    {"RTCDataChannelEvent", "Event", "channel=RTCDataChannel!", ""},
+    {"RTCTrackEvent", "Event",
+     "receiver=RTCRtpReceiver! streams=MediaStream[] track=MediaStreamTrack! "
+     "transceiver=RTCRtpTransceiver!",
+     ""},
     {"GamepadEvent", "Event", "gamepad=Gamepad", ""},
     {"SpeechRecognitionEvent", "Event",
      "resultIndex=u32 results=SpeechRecognitionResultList", ""},
@@ -427,6 +432,11 @@ static ZxValue signal_data(ZxRuntime *, ZxValue);
 /* Whether VALUE is an object of the class NAME, as far as the page can tell. */
 
 static int is_event_part(ZxRuntime *r, ZxValue value, const char *name) {
+  if (!strcmp(name, "MediaStream")) {
+    ZxValue keys[] = {hidden_state(r, value),
+                      host_state(r).heap->items[HOST_MEDIA_STREAM_KEY]};
+    return zx_call(r, zx_builtin(r, ZX_BUILTIN_STATE_GET), keys, 2).type == ZX_OBJECT;
+  }
   if (!strcmp(name, "MediaStreamTrack")) {
     ZxValue keys[] = {hidden_state(r, value),
                       host_state(r).heap->items[HOST_MEDIA_TRACK_KEY]};
@@ -524,7 +534,7 @@ static ZxValue part_list(ZxRuntime *r, ZxValue value, int class, int owner,
     }
   }
   value = zx_array(r, value.heap->items, value.heap->length);
-  if (part->kind == PART_SEQUENCE) {
+  if (part->kind == PART_SEQUENCE && strcmp(part->name, "streams")) {
     if (!strcmp(part->initial, "StaticRange")) {
       ZxRoots roots = {r->roots, &value, 1};
       r->roots = &roots;
@@ -1202,7 +1212,7 @@ static void make_event_class(ZxRuntime *r, int class, ZxValue *kept) {
   }
   EventPart part, own;
   for (const char *at = event_classes[class].parts; next_part(&at, &part);) {
-    if (part.kind == PART_SEQUENCE && strcmp(part.name, "fontfaces")) {
+    if (part.kind == PART_SEQUENCE && !token_in("fontfaces streams", part.name)) {
       continue;
     }
     int owner, slot = event_slot(class, part.name, &own, &owner);
