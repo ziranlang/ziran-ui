@@ -404,9 +404,11 @@ static ZxValue capture_track_member(ZxRuntime *r, ZxValue fn, const ZxValue *arg
     if (sound) {
       return audio_track_capabilities(r, data);
     }
-    return canvas_dimensions_record(r, field(r, data, "width").number,
-                                    field(r, data, "height").number,
-                                    field(r, data, "rate").number, 1);
+    ZxValue dimensions = canvas_dimensions_record(r, field(r, data, "width").number,
+                                                  field(r, data, "height").number,
+                                                  field(r, data, "rate").number, 1);
+    put(r, dimensions, "facingMode", zx_array(r, NULL, 0));
+    return dimensions;
   } else if (!strcmp(op, "getSettings")) {
     return clone_value(r, field(r, data, "settings"));
   } else if (!strcmp(op, "getConstraints")) {

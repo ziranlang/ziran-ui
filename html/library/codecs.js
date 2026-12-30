@@ -364,10 +364,12 @@ function codec(name, action, Chunk, workers) {
         if (!(input instanceof Chunk)) {
           refuse(`parameter 1 is not of type '${Chunk.name}'.`);
         }
-        if (state.state !== "configured") {
-          ILLEGAL_STATE(state, action);
-        }
-        const work = workers.prepare(input, options, state);
+        const ready = () => {
+          if (state.state !== "configured") {
+            ILLEGAL_STATE(state, action);
+          }
+        };
+        const work = workers.prepare(input, options, state, ready);
         state.fresh = false;
         state.waiting++;
         add(state, () => {
@@ -506,7 +508,7 @@ function soundEncoder(config, state) {
     }
   };
 }
-soundEncoder.prepare = (data) => {
+soundEncoder.prepare = (data, options, state, ready) => {
   const {
     format,
     numberOfChannels: channels,
@@ -517,6 +519,7 @@ soundEncoder.prepare = (data) => {
   if (format === null) {
     refuse("The AudioData is closed.");
   }
+  ready();
   const sound = new Float32Array(channels * numberOfFrames);
   const plane = new Float32Array(numberOfFrames);
   for (let c = 0; c < channels; c++) {
@@ -616,7 +619,8 @@ function soundDecoder(config, state) {
 }
 
 /** Reads CHUNK for a decoder. The first one after a start has to be a key frame. */
-const compressed = (chunk, _, state) => {
+const compressed = (chunk, _, state, ready) => {
+  ready();
   if (state.fresh && chunk.type !== "key") {
     wrong("DataError", "A key frame is required after configure() or flush().");
   }
@@ -709,12 +713,17 @@ function pictureEncoder(config, state) {
     flush() {}
   };
 }
-pictureEncoder.prepare = (frame, options) => {
-  const { keyFrame = false } = dictionary(options, "parameter 2");
+pictureEncoder.prepare = (frame, options, state, ready) => {
+  const given = dictionary(options, "parameter 2");
+  for (const name of ["av1", "avc", "hevc"]) {
+    void given[name]?.quantizer; // of codecs that no engine here writes
+  }
+  const { keyFrame = false } = given;
   const { duration, format, timestamp } = frame;
   if (format === null) {
     refuse("Cannot encode a closed frame.");
   }
+  ready();
   const copy = frame.clone();
   const pixels = (width, height) => {
     const result = host("pixels", copy, width, height);

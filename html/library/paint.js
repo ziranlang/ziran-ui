@@ -8,6 +8,16 @@ const SHOWN = [
   "paintTime",
   "presentationTime"
 ];
+const TIMED = [
+  "name",
+  "entryType",
+  "startTime",
+  "duration",
+  "processingStart",
+  "processingEnd",
+  "cancelable",
+  "interactionId"
+];
 const LARGEST = ["size", "renderTime", "loadTime", "id", "url"];
 
 function hidden() {
@@ -35,9 +45,24 @@ class LargestContentfulPaint {
     );
   }
 }
+
+class PerformanceEventTiming {
+  constructor() {
+    hidden();
+  }
+  toJSON() {
+    const state = own(this, "input");
+    return Object.fromEntries(TIMED.map((name) => [name, state[name]]));
+  }
+}
+readable(PerformanceEventTiming, "input", ...TIMED, "target");
 readable(PerformancePaintTiming, "paint", ...SHOWN);
 readable(LargestContentfulPaint, "largest", ...SHOWN, ...LARGEST, "element");
-for (const Class of [PerformancePaintTiming, LargestContentfulPaint]) {
+for (const Class of [
+  PerformanceEventTiming,
+  PerformancePaintTiming,
+  LargestContentfulPaint
+]) {
   Object.setPrototypeOf(Class.prototype, PerformanceEntry.prototype);
 }
 
@@ -121,9 +146,33 @@ function wait() {
   }
 }
 
+let interactions = Math.floor(Math.random() * 9900) + 100;
+
+/** An entry of TYPE for the input EVENT, whose handlers ran from START to END. */
+function timeInput(type, event, start, end, duration) {
+  interactions += 7;
+  host(
+    "timing",
+    make(PerformanceEventTiming, {
+      kind: "input",
+      name: event.type,
+      entryType: type,
+      startTime: Math.min(event.timeStamp, start),
+      duration,
+      processingStart: start,
+      processingEnd: end,
+      cancelable: event.cancelable,
+      interactionId: interactions,
+      target: event.target
+    })
+  );
+}
+
 return web({
   LargestContentfulPaint,
+  PerformanceEventTiming,
   PerformancePaintTiming,
+  _timeInput: timeInput,
   _watchPaint() {
     if (!watched) {
       watched = true;

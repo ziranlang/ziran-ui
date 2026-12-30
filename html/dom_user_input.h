@@ -91,6 +91,35 @@ static Hit hit_test(ZxRuntime *r, Node *doc, double x, double y) {
   return hit;
 }
 
+/* Gives the page an entry for its first input, and for each that took it long. */
+static void time_input(ZxRuntime *r, Node *page, ZxValue event, double start) {
+  enum { LONG_INPUT_MS = 104, FRAME_MS = 16, STEP_MS = 8 };
+
+  char *type = zx_to_utf8(r, field(r, event, "type"));
+  int first =
+      !page->input_timed && token_in("keydown mousedown pointerdown click", type);
+  int counted =
+      first || token_in("keydown keyup keypress mousedown mouseup pointerdown "
+                        "pointerup click dblclick contextmenu",
+                        type);
+  free(type);
+  double origin = host_state(r).heap->items[3].number, end = monotonic_ms();
+  double duration = ceil((end - start + FRAME_MS) / STEP_MS) * STEP_MS;
+  if (!counted || (!first && duration < LONG_INPUT_MS)) {
+    return;
+  }
+  page->input_timed |= first;
+  const char *kinds[] = {first ? "first-input" : NULL,
+                         duration >= LONG_INPUT_MS ? "event" : NULL};
+  for (int i = 0; i < 2; i++) {
+    if (kinds[i]) {
+      ZxValue args[] = {zx_utf8(r, kinds[i]), event, zx_number(start - origin),
+                        zx_number(end - origin), zx_number(duration)};
+      zx_call(r, library_value(r, page, "_timeInput"), args, 5);
+    }
+  }
+}
+
 /* Dispatches EVENT while its page is the one that runs. */
 static int send_input(ZxRuntime *r, Node *node, ZxValue event, int click) {
   ZxValue *state = host_state(r).heap->items;
@@ -98,7 +127,9 @@ static int send_input(ZxRuntime *r, Node *node, ZxValue event, int click) {
   ZxRoots roots = {r->roots, live, 3};
   r->roots = &roots;
   state[0] = node_page(node)->self;
+  double start = monotonic_ms();
   int done = click ? send_click(r, node, event) : dispatch_event(r, node->self, event);
+  time_input(r, node_page(node), event, start);
   state[0] = live[0];
   r->roots = roots.parent;
   return done;
@@ -852,7 +883,11 @@ static int input_read(char line[sizeof user_input.line]) {
   }
 }
 
+/* Before the page runs, so that no line of a pipe is lost. */
 static void input_open(void) {
+  if (user_input.state) {
+    return;
+  }
   const char *path = getenv("ZIRAN_HTML_INPUT");
   user_input.state = -1;
   if (path && *path) {
@@ -868,9 +903,6 @@ static void input_open(void) {
 static double input_changed(ZxRuntime *r, double now, int run) {
   ZxValue *state = host_state(r).heap->items;
   Node *doc = zx_userdata_data(state[0], &node_class);
-  if (doc && doc->window.type == ZX_USERDATA && !user_input.state) {
-    input_open();
-  }
   if (state[HOST_LANGUAGES].number != user_input.generation) {
     return run ? !languages_changed(r) : 0;
   }

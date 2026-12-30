@@ -17,7 +17,9 @@ static int secure_context(void) {
 }
 
 static int handler_exposed(const char *name) {
-  if (!strcmp(name, "onpointerrawupdate")) {
+  if (token_in("ondevicemotion ondeviceorientation ondeviceorientationabsolute "
+               "onpointerrawupdate",
+               name)) {
     return secure_context();
   }
   if (token_in("ontouchstart ontouchmove ontouchend ontouchcancel", name)) {

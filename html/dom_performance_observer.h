@@ -14,8 +14,8 @@ enum { PO_WINDOW, PO_CALLBACK, PO_MODE, PO_TYPES, PO_QUEUE, PO_FIELDS };
 enum { PO_OBSERVE, PO_DISCONNECT, PO_TAKE };
 
 static const char *const observed_types[] = {
-    "largest-contentful-paint", "mark", "measure", "navigation", "paint", "resource",
-    "visibility-state"};
+    "event", "first-input", "largest-contentful-paint", "mark", "measure", "navigation",
+    "paint", "resource",    "visibility-state"};
 
 static ZxValue library_value(ZxRuntime *, Node *, const char *);
 

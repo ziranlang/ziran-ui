@@ -397,6 +397,18 @@ static ZxValue read_image(ZxRuntime *r, Node *node, const char *name) {
   return zx_number(intrinsic);
 }
 
+/* new Audio(address) */
+static ZxValue audio_constructor(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                                 size_t count) {
+  (void)fn;
+  Node *node = create_element(r, zx_utf8(r, "audio"));
+  write_attribute(r, node, "preload", zx_utf8(r, "auto"), 0);
+  if (count && args[0].type != ZX_VOID) {
+    write_attribute(r, node, "src", zx_text(r, args[0]), 0);
+  }
+  return node->self;
+}
+
 static ZxValue image_constructor(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                                  size_t count) {
   (void)fn;

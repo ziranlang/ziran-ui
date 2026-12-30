@@ -305,6 +305,7 @@ static void create_window(ZxRuntime *r, Node *doc, ZxValue proxy, DocumentLoad *
   }
   /* Nor are these names of the language. */
   put(r, captures[2], "eval", zx_number(PROPERTY_WRITE | PROPERTY_CONFIG));
+  put(r, captures[2], "webkitURL", zx_number(PROPERTY_WRITE | PROPERTY_CONFIG));
   put(r, captures[2], "globalThis", zx_number(PROPERTY_WRITE | PROPERTY_CONFIG));
   /* Expose the names to ownKeys without allocating their constants for every page. */
   for (int i = 0; gpu_interfaces[i].name; i++) {

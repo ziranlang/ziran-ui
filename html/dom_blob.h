@@ -349,6 +349,7 @@ static void blob_constructors(ZxRuntime *r, ZxValue fields) {
   ZxValue url = zx_native_closure(r, url_constructor, &statics, 1);
   url.heap->function_properties = url.heap->items;
   put(r, fields, "URL", url);
+  put(r, fields, "webkitURL", url);
   put(r, fields, "Blob", zx_native_closure(r, blob_constructor, NULL, 0));
   put(r, fields, "File", zx_native_closure(r, file_constructor, NULL, 0));
 }

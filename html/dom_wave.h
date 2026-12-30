@@ -165,7 +165,10 @@ static int load_media(ZxRuntime *r, Node *node, Node *source, const char *src) {
     return 0;
   }
   Node *doc = unwrap(field(r, node->self, "ownerDocument"));
-  ZxValue url = resolve_url(r, zx_utf8(r, src), document_base(r, doc));
+  ZxValue url = try_url(r, zx_utf8(r, src), document_base(r, doc));
+  if (url.type == ZX_NULL) {
+    return 0;
+  }
   char *address = zx_to_utf8(r, url);
   if (!strncasecmp(address, "http://", 7) || !strncasecmp(address, "https://", 8)) {
     MediaFetch *m = calloc(1, sizeof *m);

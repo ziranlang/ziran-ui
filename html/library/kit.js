@@ -178,7 +178,9 @@ function handlers(Class, ...types) {
 }
 
 /** What the classes of the engine inherit from. Each window has its own. */
-const base = Object.getPrototypeOf(Navigator.prototype);
+const base = frameElement
+  ? Object.create(null, Object.getOwnPropertyDescriptors(Object.prototype))
+  : Object.prototype;
 
 /** Members of a web class can be listed, unlike those of a class of a program. */
 function web(classes) {

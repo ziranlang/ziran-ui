@@ -36,7 +36,7 @@ struct Node {
   int animation_queued, style_observed;
   double xpath_version;
   int printing, print_pending, mutation_pending, scroll_pending, selection_pending;
-  unsigned char transient_activation, sticky_activation, load_phase;
+  unsigned char transient_activation, sticky_activation, load_phase, input_timed;
   ZxValue cookies;
   double scroll_x, scroll_y;
   size_t style_slot, box_slot; /* in the open page */
@@ -1919,6 +1919,7 @@ static ZxValue document_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
       unwrap(document)->address = zx_utf8(r, host_address());
     }
     create_window(r, unwrap(document), zx_void(), &load);
+    input_open();
     finish_document_load(r, unwrap(document), &load);
   }
   if (fn.heap->items[1].type == ZX_VOID) {
@@ -1980,6 +1981,7 @@ static int html_constructor(ZxNative entry) {
                                           sanitizer,
                                           data_transfer,
                                           image_constructor,
+                                          audio_constructor,
                                           message_channel,
                                           form_data,
                                           search_params,

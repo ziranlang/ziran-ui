@@ -660,13 +660,18 @@ static ZxValue window_class(ZxRuntime *r, Node *document, const char *name) {
     return zx_void();
   }
   int image = !strcmp(name, "Image");
-  if (image || !strcmp(name, "Option")) {
+  int audio = !strcmp(name, "Audio");
+  if (image || audio || !strcmp(name, "Option")) {
     /* What these make belongs to the class of its tag. */
-    ZxValue proto = node_prototype(
-        r, document,
-        node_class_named(image ? "HTMLImageElement" : "HTMLOptionElement"));
-    ZxValue type =
-        zx_native_closure(r, image ? image_constructor : option_constructor, NULL, 0);
+    ZxValue proto = node_prototype(r, document,
+                                   node_class_named(image   ? "HTMLImageElement"
+                                                    : audio ? "HTMLAudioElement"
+                                                            : "HTMLOptionElement"));
+    ZxValue type = zx_native_closure(r,
+                                     image   ? image_constructor
+                                     : audio ? audio_constructor
+                                             : option_constructor,
+                                     NULL, 0);
     define_hidden(r, type, "prototype", proto, 0);
     define_hidden(r, type, "name", zx_utf8(r, name), 0);
     define_hidden(r, document->window.heap->items[0].heap->items[1], name, type, 1);
