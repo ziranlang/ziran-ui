@@ -4767,21 +4767,16 @@ static int apply_prop(const char *prop, const char *value, Style *style,
       style->touch_action = (unsigned char)mask;
     }
   } else if (strcasecmp(p, "cursor") == 0) {
-    if (!strcmp(v, "auto") || !strcmp(v, "default")) {
-      style->cursor = CURSOR_AUTO;
-    } else if (!strcmp(v, "pointer")) {
-      style->cursor = CURSOR_POINTER;
-    } else if (!strcmp(v, "text")) {
-      style->cursor = CURSOR_TEXT;
-    } else if (!strcmp(v, "col-resize") || !strcmp(v, "ew-resize")) {
-      style->cursor = CURSOR_COL_RESIZE;
-    } else if (!strcmp(v, "none")) {
-      style->cursor = CURSOR_NONE;
-    } else if (!strcmp(v, "not-allowed")) {
-      style->cursor = CURSOR_NOT_ALLOWED;
-    } else {
+    int cursor = !strcmp(v, "default") ? CURSOR_AUTO : CURSOR_KINDS;
+    for (int i = 0; cursor == CURSOR_KINDS && i < CURSOR_KINDS; i++) {
+      if (!strcmp(v, style_cursor_name(i))) {
+        cursor = i;
+      }
+    }
+    if (cursor == CURSOR_KINDS) {
       goto bad;
     }
+    style->cursor = (unsigned char)cursor;
     style->flags |= STYLE_CURSOR;
   } else if (strcasecmp(p, "flex-grow") == 0 || strcasecmp(p, "flex-shrink") == 0) {
     char *end;
