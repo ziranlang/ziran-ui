@@ -44,6 +44,10 @@ static void extent(AppClip box, Reach *reach) {
 static void child_extent(const Bundle *b, int index, const float *matrix, Reach *reach,
                          int nested) {
   const Node *n = &b->node[index];
+  /* As in browsers, a fixed element stands on the window and overflows no box. */
+  if (b->style[n->style_id].position == POSITION_FIXED) {
+    return;
+  }
   const float *outer = matrix;
   float mapped[6];
   if (n->transformed) {
@@ -121,7 +125,7 @@ void layout_scroll_contents(Bundle *b, int index, LayoutContents content) {
     if (p->clipped) {
       retained = 0;
     }
-    if (p->kind != PaintText) {
+    if (p->fixed || p->kind != PaintText) {
       continue;
     }
     /* A nested viewport already bounds its text. If the entire clip is
@@ -146,17 +150,22 @@ void layout_scroll_contents(Bundle *b, int index, LayoutContents content) {
   layout_elem_defaults(n->tag, &dm, &dp, &ds);
   const int own = !!(s->flags & STYLE_PADDING), pl = own ? s->padding[3] : dp,
             pr = own ? s->padding[1] : dp, pb = own ? s->padding[2] : dp;
-  const int over = s->text_direction ? n->x + border + pl - reach.left
-                                     : reach.right + pr - (n->x + n->w - border);
+  const int over = s->text_direction
+                       ? n->x + border + pl - reach.left
+                       : reach.right + pr + scroll->gutter[1] - (n->x + n->w - border);
   const int max_x = s->overflow_x >= OVERFLOW_HIDDEN ? clamp(over, INT_MAX) : 0;
   /* From right to left the contents begin at the right end and grow to the left. */
   const int begin = s->text_direction ? max_x : 0;
   scroll->x += begin - scroll->begin_x;
   scroll->begin_x = begin;
   scroll->max_x = max_x;
-  scroll->max_y = s->overflow_y >= OVERFLOW_HIDDEN
-                      ? clamp(reach.bottom + pb - (n->y + n->h - border), INT_MAX)
-                      : 0;
+  scroll->max_y =
+      s->overflow_y >= OVERFLOW_HIDDEN
+          ? clamp(reach.bottom + pb + scroll->gutter[0] - (n->y + n->h - border),
+                  INT_MAX)
+          : 0;
+  scroll->spilled[0] = max_x > 0;
+  scroll->spilled[1] = scroll->max_y > 0;
   scroll->ready_from = clamp(reach.ready_from, scroll->max_y);
   scroll->ready_to = clamp(reach.ready_to, scroll->max_y);
   if (scroll->max_y > 0 && s->overflow_y >= OVERFLOW_AUTO &&
@@ -193,6 +202,8 @@ void layout_scroll_contents(Bundle *b, int index, LayoutContents content) {
   if (retained || scroll->slides) {
     scroll->content = content;
   }
+  scroll->paints[0] = content.from.paint;
+  scroll->paints[1] = content.to.paint;
   scroll->layout_x = clamp(scroll->x, scroll->max_x);
   scroll->layout_y = clamp(scroll->y, scroll->max_y);
   int dx = begin - scroll->layout_x, dy = -scroll->layout_y;

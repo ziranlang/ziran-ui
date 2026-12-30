@@ -34,6 +34,13 @@ typedef struct ScrollBox {
   /* Its bar fades from BAR_UNTIL on and shows again when the place is another. */
   double bar_until;
   int bar_x, bar_y, bar_known;
+  /* The room that the last layout left for desktop bars, across and down; a layout to
+   * change it has been asked for; the contents overflowed then, across and down, which
+   * a new tree does not forget as it does the limits. */
+  int gutter[2], regutter, spilled[2];
+  /* The paints of its contents in the last layout, also of a box that does not slide
+   * (one with a sticky child); its desktop bars come after them. */
+  int paints[2];
   /* The place its rules last asked for, and when it last told of one. */
   int started, start_x, start_y;
   double told_at;
@@ -58,6 +65,14 @@ void ui_scroll_wheel(Bundle *, int index, int *x, int *y);
 ScrollBox *ui_scroll_pan(Bundle *, UiScroll *);
 int ui_scroll_reposition(Bundle *, UiScroll *, AppScrollPaint *);
 void ui_scroll_dispose(UiScroll *);
+/* Whether bars take room in the padding of their boxes, as on Windows. */
+extern int ui_desk_bars;
+/* How wide a desktop bar of a box with STYLE is: 15, 10 for scrollbar-width: thin. */
+int ui_bar_track(const Style *style);
+/* The room that the desktop bar of N along DOWN takes in its padding: with
+ * overflow: scroll always, with auto when its contents overflowed in the last layout.
+ * Records it in the box. */
+int ui_bar_gutter(const Bundle *, const Node *n, int down);
 
 /* Whether an element shows its contents in the mirrored direction. */
 int ui_scroll_mirrored(const Bundle *, int index, int vertical);

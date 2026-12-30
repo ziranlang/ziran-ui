@@ -252,6 +252,9 @@ static void layout_deferred(Bundle *b, const DeferredPosition *d) {
   /* What is out of the flow gives its container no baseline. */
   for (int i = from.paint; i < b->scene.npaint; i++) {
     b->scene.paint[i].line = -1;
+    if (d->fixed) {
+      b->scene.paint[i].fixed = 1;
+    }
   }
   int dx = 0, dy = 0;
   if (right != INT_MIN &&
@@ -341,6 +344,7 @@ static void raise_commands(Bundle *b, const int painted[2], const int pressed[2]
   move_to_end(b->scene.paint, sizeof *b->scene.paint, painted, paint);
   move_to_end(b->scene.button, sizeof *b->scene.button, pressed, button);
   for (ScrollBox *scroll = b->scroll_boxes; scroll; scroll = scroll->next) {
+    moved_range(&scroll->paints[0], &scroll->paints[1], painted, paint);
     if (scroll->retained || scroll->slides) {
       LayoutContents *content = &scroll->content;
       moved_range(&content->from.paint, &content->to.paint, painted, paint);
@@ -654,6 +658,11 @@ static int layout_node_inner(Bundle *b, int idx, int x, int y, int avail,
   if (pl < 0) {
     pl = 0;
   }
+  /* A desktop bar's track lies inside the padding, as in Chrome on Windows. Flex and
+   * grid boxes count their own padding, and add the bottom one after. */
+  int gutter = ui_bar_gutter(b, n, 0);
+  pr += ui_bar_gutter(b, n, 1);
+  pb += gutter;
   size = (st->flags & STYLE_SIZE) ? st->size : (ds ? ds : inh_size);
   color = (st->flags & STYLE_COLOR) ? st->color : inh_color;
   font = (st->flags & STYLE_FONT) ? st->font : inh_font;
@@ -871,7 +880,7 @@ static int layout_node_inner(Bundle *b, int idx, int x, int y, int avail,
                       has_height ? fixed_h : -1);
     }
     defer_positioned(b, n, cx, cy, cw, color, size, font, weight, italic);
-    n->h = layout_limit_height(st, n->h, edges_y);
+    n->h = layout_limit_height(st, n->h + (has_height ? 0 : gutter), edges_y);
     if (bgrect >= 0) {
       b->scene.rect[bgrect].h = n->h;
       css_border_prepare(st, n->w, n->h, color, &b->scene.rect[bgrect].css_box);
@@ -885,7 +894,7 @@ static int layout_node_inner(Bundle *b, int idx, int x, int y, int avail,
     layout_grid(b, n, st, bx, by, bw, cw, cy, color, size, font, weight, italic,
                 has_height ? fixed_h : -1);
     defer_positioned(b, n, cx, cy, cw, color, size, font, weight, italic);
-    n->h = layout_limit_height(st, n->h, edges_y);
+    n->h = layout_limit_height(st, n->h + (has_height ? 0 : gutter), edges_y);
     if (bgrect >= 0) {
       b->scene.rect[bgrect].h = n->h;
       css_border_prepare(st, n->w, n->h, color, &b->scene.rect[bgrect].css_box);
@@ -1368,6 +1377,7 @@ typedef struct {
   AppShape shape, outer_shape;
   float transform[6];
   int scrolling, sx, sy, begin_x, max_x, max_y;
+  int paints[2]; /* The scroll box's, from the first paint of the cache. */
   long long list_ordinal;
   float text_fit;
 } CachedGeometry;
@@ -1532,7 +1542,9 @@ static struct LayoutCache *save_layout(const Bundle *b, int index, const LayoutK
                          .sy = scroll ? scroll->y : 0,
                          .begin_x = scroll ? scroll->begin_x : 0,
                          .max_x = scroll ? scroll->max_x : 0,
-                         .max_y = scroll ? scroll->max_y : 0};
+                         .max_y = scroll ? scroll->max_y : 0,
+                         .paints = {scroll ? scroll->paints[0] - from.paint : 0,
+                                    scroll ? scroll->paints[1] - from.paint : 0}};
     memcpy(&cache->styles[i], style, sizeof *style);
     memcpy(cache->geometry[i].transform, node->transform, sizeof node->transform);
   }
@@ -1592,7 +1604,7 @@ static int layout_matches(const Bundle *b, int index, const LayoutKey *key,
         box->list_ordinal != layout_list_ordinal(b, index + i) ||
         box->text_fit != node->text_fit ||
         (scroll && (box->sx != scroll->x || box->sy != scroll->y ||
-                    box->begin_x != scroll->begin_x))) {
+                    box->begin_x != scroll->begin_x || scroll->regutter))) {
       return 0;
     }
     if (i + 1 == cache->nodes || node[1].style_id != node->style_id + 1) {
@@ -1646,6 +1658,8 @@ static void restore_layout(Bundle *b, int index, const struct LayoutCache *cache
     if (node->scroll) {
       node->scroll->max_x = box->max_x;
       node->scroll->max_y = box->max_y;
+      node->scroll->paints[0] = from.paint + box->paints[0];
+      node->scroll->paints[1] = from.paint + box->paints[1];
       node->scroll->layout_x = box->sx < 0            ? 0
                                : box->sx > box->max_x ? box->max_x
                                                       : box->sx;

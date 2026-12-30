@@ -1632,6 +1632,36 @@ static int token_is(const CssToken *token, const char *text) {
          !strncasecmp(token->start, text, token->length);
 }
 
+/* auto, or the color of the thumb and then of the track. */
+static int scrollbar_color(Style *style, const Style *parent, const char *value) {
+  char buf[256], text[128];
+  CssToken tokens[3];
+  if (!strcasecmp(value, "auto")) {
+    style->scrollbar_colored = 0;
+    return 1;
+  }
+  if (strlen(value) >= sizeof buf) {
+    return 0;
+  }
+  strcpy(buf, value);
+  if (split_value_tokens(buf, tokens, 3) != 2) {
+    return 0;
+  }
+  unsigned colors[2], alphas[2];
+  for (int i = 0; i < 2; i++) {
+    if (!token_text(&tokens[i], text, sizeof text) ||
+        !css_color(text, style, parent, &colors[i], &alphas[i])) {
+      return 0;
+    }
+  }
+  for (int i = 0; i < 2; i++) {
+    style->scrollbar_color[i] = colors[i];
+    style->scrollbar_alpha[i] = (unsigned char)alphas[i];
+  }
+  style->scrollbar_colored = 1;
+  return 1;
+}
+
 static int split_box(const char *value, int out[4], int allow_auto) {
   char buf[512];
   CssToken tokens[5];
@@ -1684,19 +1714,20 @@ int css_property_inherits(const char *p) {
                     !strcasecmp(p, "-webkit-text-stroke-width"))) {
     return 1;
   }
-  return !strcasecmp(p, "font-width") || !strcasecmp(p, "text-size-adjust") ||
-         !strcasecmp(p, "color") || !strcasecmp(p, "font-size") ||
-         !strcasecmp(p, "font-size-adjust") || !strcasecmp(p, "font-family") ||
-         !strcasecmp(p, "font-weight") || !strcasecmp(p, "font-style") ||
-         !strcasecmp(p, "line-height") || !strcasecmp(p, "letter-spacing") ||
-         !strcasecmp(p, "text-align") || !strcasecmp(p, "white-space") ||
-         !strcasecmp(p, "overflow-wrap") || !strcasecmp(p, "word-wrap") ||
-         !strcasecmp(p, "word-break") || !strcasecmp(p, "text-overflow") ||
-         !strcasecmp(p, "text-wrap") || !strcasecmp(p, "text-wrap-style") ||
-         !strcasecmp(p, "cursor") || !strcasecmp(p, "pointer-events") ||
-         !strcasecmp(p, "visibility") || !strcasecmp(p, "color-scheme") ||
-         !strcasecmp(p, "text-transform") || !strcasecmp(p, "list-style") ||
-         !strcasecmp(p, "list-style-type") || !strcasecmp(p, "list-style-position");
+  return !strcasecmp(p, "scrollbar-color") || !strcasecmp(p, "font-width") ||
+         !strcasecmp(p, "text-size-adjust") || !strcasecmp(p, "color") ||
+         !strcasecmp(p, "font-size") || !strcasecmp(p, "font-size-adjust") ||
+         !strcasecmp(p, "font-family") || !strcasecmp(p, "font-weight") ||
+         !strcasecmp(p, "font-style") || !strcasecmp(p, "line-height") ||
+         !strcasecmp(p, "letter-spacing") || !strcasecmp(p, "text-align") ||
+         !strcasecmp(p, "white-space") || !strcasecmp(p, "overflow-wrap") ||
+         !strcasecmp(p, "word-wrap") || !strcasecmp(p, "word-break") ||
+         !strcasecmp(p, "text-overflow") || !strcasecmp(p, "text-wrap") ||
+         !strcasecmp(p, "text-wrap-style") || !strcasecmp(p, "cursor") ||
+         !strcasecmp(p, "pointer-events") || !strcasecmp(p, "visibility") ||
+         !strcasecmp(p, "color-scheme") || !strcasecmp(p, "text-transform") ||
+         !strcasecmp(p, "list-style") || !strcasecmp(p, "list-style-type") ||
+         !strcasecmp(p, "list-style-position");
 }
 
 static int inherit_property(const char *p, Style *style, const Style *parent) {
@@ -1867,7 +1898,13 @@ static int inherit_property(const char *p, Style *style, const Style *parent) {
   } else if (!strcasecmp(p, "user-select")) {
     style->user_select = from->user_select;
   } else if (!strcasecmp(p, "scrollbar-width")) {
-    style->no_scrollbar = from->no_scrollbar;
+    style->scrollbar_width = from->scrollbar_width;
+  } else if (!strcasecmp(p, "scrollbar-color")) {
+    style->scrollbar_colored = from->scrollbar_colored;
+    memcpy(style->scrollbar_color, from->scrollbar_color,
+           sizeof style->scrollbar_color);
+    memcpy(style->scrollbar_alpha, from->scrollbar_alpha,
+           sizeof style->scrollbar_alpha);
   } else if (!strcasecmp(p, "opacity")) {
     style->opacity = from->opacity_set ? from->opacity : 1;
     style->opacity_set = 1;
@@ -3978,11 +4015,11 @@ static int apply_prop(const char *prop, const char *value, Style *style,
     } else if (parent && strcasecmp(v, "initial")) {
       reset.text_paint = parent->text_paint;
       static const char *const inherited[] = {
-          "font-size",      "font-family",    "font-weight",  "font-style",
-          "line-height",    "letter-spacing", "word-spacing", "border-collapse",
-          "fill",           "text-align",     "white-space",  "cursor",
-          "pointer-events", "visibility",     "color-scheme", "text-transform",
-          "overflow-wrap",  "word-break"};
+          "font-size",      "font-family",    "font-weight",    "font-style",
+          "line-height",    "letter-spacing", "word-spacing",   "border-collapse",
+          "fill",           "text-align",     "white-space",    "cursor",
+          "pointer-events", "visibility",     "color-scheme",   "text-transform",
+          "overflow-wrap",  "word-break",     "scrollbar-color"};
       for (size_t i = 0; i < sizeof inherited / sizeof *inherited; i++) {
         inherit_property(inherited[i], &reset, parent);
       }
@@ -4703,7 +4740,13 @@ static int apply_prop(const char *prop, const char *value, Style *style,
       goto bad;
     }
   } else if (!strcasecmp(p, "scrollbar-width")) {
-    style->no_scrollbar = !strcasecmp(v, "none");
+    style->scrollbar_width = !strcasecmp(v, "none")   ? SCROLLBAR_NONE
+                             : !strcasecmp(v, "thin") ? SCROLLBAR_THIN
+                                                      : SCROLLBAR_AUTO;
+  } else if (!strcasecmp(p, "scrollbar-color")) {
+    if (!scrollbar_color(style, parent, v)) {
+      goto bad;
+    }
   } else if (!strcasecmp(p, "unicode-bidi")) {
     static const char *const names[] = {
         "normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"};

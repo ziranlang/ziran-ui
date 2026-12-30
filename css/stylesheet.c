@@ -2595,6 +2595,11 @@ void css_compute(const CssNode *node, Style *style) {
     style->color = parent->color;
     style->visibility = parent->visibility;
     style->color_scheme = parent->color_scheme;
+    style->scrollbar_colored = parent->scrollbar_colored;
+    memcpy(style->scrollbar_color, parent->scrollbar_color,
+           sizeof style->scrollbar_color);
+    memcpy(style->scrollbar_alpha, parent->scrollbar_alpha,
+           sizeof style->scrollbar_alpha);
     style->text_transform = parent->text_transform;
     style->list_type = parent->list_type;
     style->list_position = parent->list_position;

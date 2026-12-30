@@ -224,6 +224,29 @@ int ui_scroll_axis(Bundle *b, int index) {
   return -1;
 }
 
+int ui_desk_bars;
+
+int ui_bar_track(const Style *style) {
+  return style->scrollbar_width == SCROLLBAR_NONE   ? 0
+         : style->scrollbar_width == SCROLLBAR_THIN ? 10
+                                                    : 15;
+}
+
+int ui_bar_gutter(const Bundle *b, const Node *n, int down) {
+  ScrollBox *box = n->scroll;
+  if (!box) {
+    return 0;
+  }
+  const Style *style = &b->style[n->style_id];
+  int overflow = down ? style->overflow_y : style->overflow_x;
+  int shown = ui_desk_bars && !n->scroll_locked &&
+              (overflow == OVERFLOW_SCROLL ||
+               (overflow == OVERFLOW_AUTO && box->spilled[down]));
+  box->gutter[down] = shown ? ui_bar_track(style) : 0;
+  box->regutter = 0;
+  return box->gutter[down];
+}
+
 void ui_scroll_dispose(UiScroll *state) {
   while (state->first) {
     ScrollBox *s = state->first;
