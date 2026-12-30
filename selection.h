@@ -8,6 +8,9 @@
 
 /* Whether the text of element INDEX can be selected. */
 int ui_selectable(const Bundle *, int index);
+/* Whether a press on element INDEX starts a selection. As in browsers, one in a control
+ * does not: buttons keep their text, and fields select their own. */
+int ui_selection_starts(const Bundle *, int index);
 /* Starts at the pressed element INDEX. The next layout records where its lines are. */
 int ui_selection_open(const Bundle *, int index);
 void ui_selection_close(void);

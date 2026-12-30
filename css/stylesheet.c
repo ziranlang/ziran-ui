@@ -2714,8 +2714,11 @@ void css_compute(const CssNode *node, Style *style) {
     style->pointer_events = parent ? parent->pointer_events : 0;
   }
   if (style->user_select == USER_SELECT_INHERIT) {
-    /* What is inside a contained selection is ordinary text. */
-    int outer = parent ? parent->user_select : USER_SELECT_NONE;
+    /* What is inside a contained selection is ordinary text. HTML pages can be selected
+     * everywhere, as in browsers; windows only where they allow it. */
+    int outer = parent        ? parent->user_select
+                : style->html ? USER_SELECT_TEXT
+                              : USER_SELECT_NONE;
     style->user_select = outer == USER_SELECT_CONTAIN ? USER_SELECT_TEXT : outer;
   }
   overflow_compute(style, parent ? parent->overflow_x : 0,

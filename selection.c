@@ -55,6 +55,18 @@ int ui_selectable(const Bundle *b, int index) {
   return b->style[b->node[index].style_id].user_select != USER_SELECT_NONE;
 }
 
+int ui_selection_starts(const Bundle *b, int index) {
+  if (index < 0 || !ui_selectable(b, index)) {
+    return 0;
+  }
+  for (int at = index; at >= 0; at = b->node[at].parent) {
+    if (ui_form_control(&b->node[at])) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 int ui_selection_active(void) {
   return selection.name != NULL;
 }
