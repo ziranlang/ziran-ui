@@ -69,6 +69,45 @@ static void storage_change(ZxRuntime *r, ZxValue fn, ZxValue key, ZxValue value)
   r->roots = roots.parent;
 }
 
+/* Named properties are visible only when the prototype chain has no such key.
+ * Check membership without invoking the inherited getter. */
+static int storage_operation(ZxRuntime *r, int operation, const ZxValue *args,
+                             size_t count, ZxValue *result) {
+  if (args[0].heap->userdata_class != &web_storage_class) {
+    return 0;
+  }
+  ZxValue fn = args[0].heap->items[0], proto = fn.heap->items[1];
+  ZxValue data = fn.heap->items[0].heap->items[0];
+  if (operation == ZX_OPERATION_OWN_KEYS || operation == ZX_HOST_ENUMERABLE_KEYS) {
+    /* Chromium enumerates stored method names even when the inherited
+     * method wins lookup. The length attribute is excluded. */
+    *result = zx_array(r, NULL, 0);
+    ZxValue length = zx_utf8(r, "length");
+    for (size_t i = 0; i < data.heap->length; i++) {
+      ZxValue key = data.heap->keys[i];
+      if (!zx_same_value(key, length)) {
+        push(r, *result, key);
+      }
+    }
+    return 1;
+  }
+  if ((operation != ZX_OPERATION_OWN_PROPERTY && operation != ZX_OPERATION_DELETE) ||
+      count < 2 || zx_is_symbol(args[1])) {
+    return 0;
+  }
+  ZxValue key = zx_text(r, args[1]);
+  if (zx_has(r, proto, key) || !zx_has(r, data, key)) {
+    return 0;
+  }
+  if (operation == ZX_OPERATION_DELETE) {
+    storage_change(r, fn, key, zx_null());
+    *result = zx_boolean(1);
+  } else {
+    *result = property_of(r, zx_get(r, data, key), 1, 1);
+  }
+  return 1;
+}
+
 static ZxValue storage_method(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                               size_t count) {
   ZxValue data = fn.heap->items[0].heap->items[0];

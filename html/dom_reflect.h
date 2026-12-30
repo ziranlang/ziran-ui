@@ -278,6 +278,7 @@ static ZxValue window_operation(ZxRuntime *r, int operation, const ZxValue *args
 }
 
 static int element_construct(ZxRuntime *, ZxValue, ZxValue, ZxValue *);
+static int storage_operation(ZxRuntime *, int, const ZxValue *, size_t, ZxValue *);
 static int style_operation(ZxRuntime *, int, const ZxValue *, size_t, ZxValue *);
 static int sheets_operation(ZxRuntime *, int, const ZxValue *, size_t, ZxValue *);
 static Node *active_document(ZxRuntime *);
@@ -410,6 +411,9 @@ static int host_object_method(ZxRuntime *r, int operation, const ZxValue *args,
   if (args[0].type != ZX_USERDATA) {
     return 0;
   }
+  if (operation == ZX_HOST_ENUMERABLE_KEYS) {
+    return storage_operation(r, operation, args, count, result);
+  }
   const char *name = args[0].heap->userdata_class->name;
   if (strcmp(name, "Window") && strcmp(name, "Location")) {
     if (args[0].heap->builtin != ZX_USERDATA_ACCESSOR) {
@@ -442,6 +446,9 @@ static int host_object_method(ZxRuntime *r, int operation, const ZxValue *args,
     }
     if (element_in(node, "form")) {
       return form_operation(r, node, operation, args, count, result);
+    }
+    if (storage_operation(r, operation, args, count, result)) {
+      return 1;
     }
     int list = list_class(args[0]);
     if (list == STYLE_DECLARATION) {
