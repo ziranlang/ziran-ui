@@ -7,7 +7,7 @@ static int cross_origin_window(ZxRuntime *r, Node *doc) {
 }
 
 static const char window_members[] =
-    "window self globalThis frames document frameElement parent top closed length "
+    "window self frames document frameElement parent top closed length "
     "innerWidth innerHeight scrollY pageYOffset";
 static const char cross_members[] =
     "self window frames parent top closed length then postMessage close focus blur";

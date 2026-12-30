@@ -66,7 +66,7 @@ static ZxValue window_access(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                   args[0]);
     return zx_void();
   }
-  if (token_in("window self globalThis frames", name)) {
+  if (token_in("window self frames", name)) {
     return args[0];
   }
   if (!strcmp(name, "document")) {
@@ -205,6 +205,9 @@ static void create_window(ZxRuntime *r, Node *doc, ZxValue proxy, DocumentLoad *
   } else {
     doc->window = zx_userdata(r, &cls, NULL, accessor);
   }
+  /* globalThis is a configurable data property. Unlike window and frames,
+   * it may be replaced or deleted without changing the actual receiver. */
+  put(r, fields, "globalThis", doc->window);
   put(r, fields, "Array", window_array(r, doc));
   init_history(r, doc, fields);
   init_timers(r, fields);
