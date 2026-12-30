@@ -474,8 +474,7 @@ static ZxValue url_access(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t 
 }
 
 static ZxValue url_object(ZxRuntime *r, ZxValue state) {
-  static const ZxClass url_class = {"URL", NULL, NULL},
-                       location_class = {"Location", NULL, NULL};
+  static const ZxClass url_class = {"URL", NULL, NULL};
   if (state.type == ZX_ARRAY) {
     ZxValue data[] = {state, zx_void()};
     return zx_userdata(r, &url_class, NULL, zx_native_closure(r, url_access, data, 2));

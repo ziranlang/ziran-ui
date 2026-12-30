@@ -187,7 +187,6 @@ static void create_window(ZxRuntime *r, Node *doc, ZxValue proxy, DocumentLoad *
   if (r->program.view >= 0) {
     r->nonblocking_agent = 1;
   }
-  static const ZxClass cls = {"Window", NULL, NULL};
   ZxValue fields = zx_object(r, NULL, NULL, 0);
   ZxValue captures[WINDOW_CAPTURE_COUNT] = {doc->self,
                                             fields,
@@ -203,7 +202,7 @@ static void create_window(ZxRuntime *r, Node *doc, ZxValue proxy, DocumentLoad *
     doc->window = proxy;
     proxy.heap->items[0] = accessor;
   } else {
-    doc->window = zx_userdata(r, &cls, NULL, accessor);
+    doc->window = zx_userdata(r, &window_proxy_class, NULL, accessor);
   }
   /* globalThis is a configurable data property. Unlike window and frames,
    * it may be replaced or deleted without changing the actual receiver. */

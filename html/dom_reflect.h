@@ -1,6 +1,9 @@
 /* WindowProxy and Location have immutable prototypes. Each accessor captures
  * its owner, ordinary properties, descriptor flags and per-realm prototype.
  * Their object internal methods keep the original receiver and origin checks. */
+static const ZxClass window_proxy_class = {"Window", NULL, NULL};
+static const ZxClass location_class = {"Location", NULL, NULL};
+
 static int cross_origin_window(ZxRuntime *r, Node *doc) {
   Node *active = zx_userdata_data(host_state(r).heap->items[0], &node_class);
   return active != doc && (doc->isolated || (active && active->isolated));
@@ -409,6 +412,13 @@ static int host_object_method(ZxRuntime *r, int operation, const ZxValue *args,
     return 1;
   }
   if (args[0].type != ZX_USERDATA) {
+    return 0;
+  }
+  if (operation == ZX_HOST_CHECK_ATTACHMENT) {
+    const ZxClass *cls = args[0].heap->userdata_class;
+    if (cls == &window_proxy_class || cls == &location_class) {
+      dom_exception(r, "TypeError", "host object cannot hold private elements");
+    }
     return 0;
   }
   if (operation == ZX_HOST_ENUMERABLE_KEYS) {
