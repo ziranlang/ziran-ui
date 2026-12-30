@@ -87,8 +87,12 @@ static int pixel(double value) {
   return (int)fmin(1000000000, fmax(0, floor(value + .5)));
 }
 
+/* Items start on the rounded edge of their first track (pixel(offset[start])), so they
+ * also end on the rounded edge of their last one, as Chromium snaps both edges of a
+ * box: rounding the width alone could carry the last item a pixel past the box. */
 static int extent(const double *offset, unsigned start, unsigned count, int gap) {
-  return pixel(offset[start + count] - offset[start] - gap);
+  int size = pixel(offset[start + count] - gap) - pixel(offset[start]);
+  return size > 0 ? size : 0;
 }
 
 static void contribution(double *lo, double *hi, unsigned start, unsigned count,
