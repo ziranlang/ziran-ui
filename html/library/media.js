@@ -77,6 +77,7 @@ function number(bytes, at, keep) {
 }
 
 const whole = (bytes) => bytes.reduce((value, byte) => value * 256 + byte, 0);
+
 function real(bytes) {
   const data = new DataView(bytes.slice().buffer);
   return bytes.length === 4
@@ -1064,6 +1065,12 @@ function begin(buffer, tracks, duration) {
   }
 }
 
+class MediaSourceHandle {
+  constructor() {
+    refuse("Illegal constructor");
+  }
+}
+
 class MediaSource extends EventTarget {
   constructor() {
     super();
@@ -1078,6 +1085,20 @@ class MediaSource extends EventTarget {
     };
     source.player = new Streamed(source);
     states.set(this, source);
+  }
+  get handle() {
+    const source = state(this);
+    return (source.handle ??= host(
+      "source handle",
+      (attach) => {
+        if (attach) {
+          media.attach(this, document.createElement("video"));
+        } else {
+          source.player.close();
+        }
+      },
+      MediaSourceHandle.prototype
+    ));
   }
   static get canConstructInDedicatedWorker() {
     return true;
@@ -1324,6 +1345,7 @@ const media = {
 return web({
   _media: media,
   MediaSource,
+  MediaSourceHandle,
   SourceBuffer,
   SourceBufferList
 });

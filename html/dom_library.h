@@ -123,6 +123,9 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   Node *page = unwrap(fn.heap->items[0]);
   char action[64];
   member_name(args[0], action);
+  if (!strcmp(action, "source handle")) {
+    return worker_source_handle(r, args[1], args[2]);
+  }
   if (!strcmp(action, "peer")) {
     ZxValue given[7] = {{0}};
     for (size_t i = 0; i < 7; i++) {

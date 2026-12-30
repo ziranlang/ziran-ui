@@ -96,6 +96,7 @@ function start(reg, url, text) {
     {
       ...places(reg),
       id: worker.id,
+      url,
       scope: reg.scope,
       updateViaCache: reg.updateViaCache
     },

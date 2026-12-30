@@ -195,6 +195,8 @@ static ZxValue worker_serialize(ZxRuntime *r, const ZxValue *args, size_t count,
   return message;
 }
 
+#include "dom_worker_media.h"
+
 static ZxValue worker_send(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                            size_t count) {
   (void)fn;
@@ -204,6 +206,18 @@ static ZxValue worker_send(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   if (worker_closed(w)) {
     return zx_void();
+  }
+  ZxValue given[2];
+  if (count > 1) {
+    ZxValue transfer =
+        args[1].type == ZX_OBJECT ? field(r, args[1], "transfer") : args[1];
+    if (send_source_handles(w, args[0], transfer)) {
+      return zx_void();
+    }
+    given[0] = args[0];
+    given[1] = transfer;
+    args = given;
+    count = 2;
   }
   /* Validate in the sending realm, where DataCloneError must be thrown. */
   ZxValue data = worker_serialize(r, args, count, NULL);

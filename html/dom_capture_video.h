@@ -63,10 +63,20 @@ static void pause_capture(ZxRuntime *r, Node *node) {
 }
 
 static void video_source(ZxRuntime *r, Node *node, ZxValue value) {
-  if (value.type != ZX_NULL && value.type != ZX_VOID) {
+  if (!is_source_handle(value) && value.type != ZX_NULL && value.type != ZX_VOID) {
     (void)media_private(r, value, HOST_MEDIA_STREAM_KEY);
   }
   (void)read_media(r, node, "paused");
+  ZxValue previous = field(r, node->media, "srcObject");
+  if (is_source_handle(value)) {
+    if (zx_same_value(value, previous)) {
+      return;
+    }
+    connect_source_handle(r, value, 1);
+  }
+  if (is_source_handle(previous)) {
+    connect_source_handle(r, previous, 0);
+  }
   pause_capture(r, node);
   clear_wave(r, node);
   ZxValue media = node->media;
@@ -83,7 +93,8 @@ static void video_source(ZxRuntime *r, Node *node, ZxValue value) {
   put(r, media, "played", zx_array(r, NULL, 0));
   put(r, media, "ended", zx_boolean(0));
   put(r, media, "readyState", zx_number(0));
-  put(r, media, "networkState", zx_number(value.type == ZX_OBJECT ? 2 : 0));
+  put(r, media, "networkState",
+      zx_number(value.type == ZX_OBJECT || is_source_handle(value) ? 2 : 0));
   put(r, media, "duration", zx_number(NAN));
   put(r, media, "error", zx_null());
   node->media_time = 0;
