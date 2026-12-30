@@ -14,6 +14,10 @@ enum {
   TASK_FIELDS
 };
 
+/* Whether a page library runs a task of its own, with no function of the program below
+ * it. The promise jobs of a listener then run before the next listener. */
+static _Thread_local int library_turn;
+
 static double monotonic_ms(void) {
   struct timespec t;
   if (clock_gettime(CLOCK_MONOTONIC, &t)) {
@@ -199,6 +203,7 @@ static double look_at_layout(ZxRuntime *r, double now, int run) {
 }
 
 double html_dom_timers(ZxRuntime *r, int run) {
+  library_turn = 0;
   if (r->builtins[ZX_BUILTIN_DOCUMENT].type != ZX_FUNCTION) {
     return -1;
   }

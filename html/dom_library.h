@@ -106,6 +106,17 @@ static ZxValue recorded_sound(ZxRuntime *r, ZxValue data, double place, double r
   return zx_array(r, pair, 2);
 }
 
+/* Runs what a page library put off for later. */
+static ZxValue library_task(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                            size_t count) {
+  (void)args;
+  (void)count;
+  library_turn = 1;
+  zx_call(r, fn.heap->items[0], NULL, 0);
+  library_turn = 0;
+  return zx_void();
+}
+
 /* What the scripts ask from the engine. The first argument says what. */
 static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                             size_t count) {
@@ -120,7 +131,8 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     return run_peer(r, given);
   }
   if (!strcmp(action, "task")) {
-    return queue_task(r, args[1], zx_array(r, NULL, 0), 0, 0, 0);
+    return queue_task(r, zx_native_closure(r, library_task, &args[1], 1),
+                      zx_array(r, NULL, 0), 0, 0, 0);
   }
   if (!strcmp(action, "states")) { /* The windows know the objects of each other. */
     ZxValue *shared = &host_state(r).heap->items[HOST_LIBRARY_STATES];

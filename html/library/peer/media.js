@@ -432,7 +432,7 @@ function newTransceiver(
       unmute();
       peer("sound", output, samples);
     },
-    show(width, height, pixels) {
+    show(width, height, pixels, about) {
       if (screen.width !== width || screen.height !== height) {
         screen.width = width;
         screen.height = height;
@@ -441,6 +441,7 @@ function newTransceiver(
       context ??= screen.getContext("2d");
       brush = new ImageData(new Uint8ClampedArray(pixels.buffer), width, height);
       unmute();
+      peer("arrival", output, about);
       context.putImageData(brush, 0, 0);
     }
   });

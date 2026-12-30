@@ -372,7 +372,8 @@ static void call_listener(ZxRuntime *r, const EventSite *site, ZxValue callback,
   ZxValue live[] = {outer, callback, event, state, target};
   ZxRoots roots = {r->roots, live, 5};
   r->roots = &roots;
-  int ok = 1;
+  int ok = 1, turn = library_turn;
+  library_turn = 0;
   if (callback.type != ZX_FUNCTION) {
     ZxValue get[] = {callback, zx_utf8(r, "handleEvent"), callback};
     receiver = callback;
@@ -389,6 +390,13 @@ static void call_listener(ZxRuntime *r, const EventSite *site, ZxValue callback,
   if (ok) {
     ZxValue call[] = {callback, receiver, zx_array(r, args, count)};
     ok = zx_protected_call(r, zx_builtin(r, ZX_BUILTIN_CALL_THIS), call, 3, &error);
+  }
+  if (turn) {
+    ZxRoots result = {r->roots, &error, 1};
+    r->roots = &result;
+    zx_async_pump(r);
+    r->roots = result.parent;
+    library_turn = 1;
   }
   r->roots = roots.parent;
   host_state(r).heap->items[HOST_EVENT] = outer;

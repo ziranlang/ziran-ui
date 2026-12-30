@@ -750,6 +750,22 @@ class Incoming {
     }
   }
 
+  /** What a video element tells about the picture of PACKET. */
+  about({ arrived = this.lastPacket, time }, start) {
+    const { report } = this;
+    const about = {
+      processingDuration: (performance.now() - start) / 1000,
+      receiveTime: arrived,
+      rtpTimestamp: time
+    };
+    if (report) {
+      // The report says which time of the media the other side had when it came.
+      const captured = report.at + ((time - report.mediaTime) | 0) / 90;
+      about.captureTime = Math.max(0, Math.min(captured, arrived));
+    }
+    return about;
+  }
+
   shown(packet, now) {
     this.playing = {
       audioLevel: this.level,
@@ -982,7 +998,7 @@ class Incoming {
     stats.totalDecodeTime += (performance.now() - start) / 1000;
     stats.totalProcessingDelay += (performance.now() - (packet.arrived ?? now)) / 1000;
     this.shown(packet, now);
-    this.receiver.show(width, height, pixels);
+    this.receiver.show(width, height, pixels, this.about(packet, start));
   }
 
   /** Asks again for what is missing. */

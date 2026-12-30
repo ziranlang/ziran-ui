@@ -110,6 +110,18 @@ static void video_callbacks(ZxRuntime *r, Node *node, ZxValue frame, double now,
     put(r, metadata, "expectedDisplayTime", zx_number(now));
     put(r, metadata, "presentedFrames", zx_number(ordinal));
     put(r, metadata, "mediaTime", zx_number(node->media_time));
+    ZxValue capture = field(r, media, "capture");
+    ZxValue about =
+        capture.type == ZX_OBJECT ? field(r, capture, "arrival") : zx_void();
+    static const char *const facts[] = {"captureTime", "receiveTime", "rtpTimestamp",
+                                        "processingDuration"};
+    for (size_t i = 0; about.type == ZX_OBJECT && i < sizeof facts / sizeof *facts;
+         i++) {
+      ZxValue fact = field(r, about, facts[i]);
+      if (fact.type == ZX_NUMBER) {
+        put(r, metadata, facts[i], fact);
+      }
+    }
     ZxValue values[] = {zx_number(video_now(r)), metadata};
     zx_call(r, cb, values, 2);
     if (!zx_same_value(frame, field(r, media, "frame"))) {

@@ -387,6 +387,8 @@ static ZxValue run_peer(ZxRuntime *r, const ZxValue *args) {
     put(r, media_private(r, args[0], HOST_MEDIA_STREAM_KEY), "id", args[1]);
   } else if (!strcmp(action, "size")) {
     size_peer_track(r, args);
+  } else if (!strcmp(action, "arrival")) {
+    put(r, track_data(r, args[0]), "arrival", args[1]);
   } else if (!strcmp(action, "end")) {
     end_peer_track(r, args[0]);
   } else if (!strcmp(action, "sound")) {

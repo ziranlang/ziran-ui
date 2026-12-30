@@ -227,6 +227,7 @@ class Transport {
       stream.report = {
         at: now,
         bytesSent: word(body, 20),
+        mediaTime: word(body, 12),
         middle: middle([seconds, part]),
         packetsSent: word(body, 16),
         remoteTimestamp: (seconds - EPOCH + part / 2 ** 32) * 1000,
