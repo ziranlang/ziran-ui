@@ -169,7 +169,7 @@ class MIDIConnectionEvent extends Event {
   }
 }
 
-// ---- Push messages and service workers
+// ---- Push messages
 
 class PushSubscription {
   constructor() {
@@ -205,75 +205,7 @@ readable(
   "applicationServerKey"
 );
 
-class PushManager {
-  constructor() {
-    illegal();
-  }
-  static get supportedContentEncodings() {
-    return Object.freeze(["aes128gcm", "aesgcm"]);
-  }
-}
-
-/** The page cannot run a worker of its own yet, so it has no registration. */
-class ServiceWorkerContainer extends Hidden {
-  get controller() {
-    return own(this, "workers") && null;
-  }
-  get ready() {
-    return own(this, "workers").ready;
-  }
-  register(script) {
-    return attempt(() => {
-      own(this, "workers");
-      const url = new URL(String(script), document.baseURI);
-      if (!/^https?:$/.test(url.protocol)) {
-        refuse(
-          `Failed to register a ServiceWorker: The URL protocol of the script ('${url}') is not supported.`
-        );
-      }
-      wrong("NotSupportedError", "The app cannot run service workers.");
-    });
-  }
-  getRegistration(address = "") {
-    return attempt(() => {
-      own(this, "workers");
-      String(address);
-      return undefined;
-    });
-  }
-  getRegistrations() {
-    return attempt(() => own(this, "workers") && []);
-  }
-  startMessages() {
-    own(this, "workers");
-  }
-}
-handlers(ServiceWorkerContainer, "controllerchange", "message", "messageerror");
-
-class ServiceWorker extends Hidden {}
-readable(ServiceWorker, "worker", "scriptURL", "state");
-handlers(ServiceWorker, "statechange", "error");
-
-class ServiceWorkerRegistration extends Hidden {}
-readable(
-  ServiceWorkerRegistration,
-  "registration",
-  "installing",
-  "waiting",
-  "active",
-  "scope",
-  "updateViaCache",
-  "navigationPreload",
-  "pushManager",
-  "cookies"
-);
-handlers(ServiceWorkerRegistration, "updatefound");
-
 return web({
-  _serviceWorker: create(ServiceWorkerContainer, {
-    kind: "workers",
-    ready: new Promise(() => {})
-  }),
   _getGamepads: () => {
     if (host("opaque")) {
       wrong("SecurityError", "The page may not use gamepads.");
@@ -297,10 +229,6 @@ return web({
   MIDIOutput,
   MIDIOutputMap,
   MIDIPort,
-  PushManager,
   PushSubscription,
-  PushSubscriptionOptions,
-  ServiceWorker,
-  ServiceWorkerContainer,
-  ServiceWorkerRegistration
+  PushSubscriptionOptions
 });

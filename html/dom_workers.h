@@ -9,7 +9,8 @@ typedef struct {
   ZxRuntime *owner;
   ZxValue handle, url, name, source, clients, endpoints;
   ZxValue scope, ports;
-  ZxValue relays; /* functions of the owner that transforms in the worker call */
+  ZxValue relays;  /* functions of the owner that transforms in the worker call */
+  ZxValue service; /* what the page library gave a service worker */
   int module, shared, extended, credentials, started, entered, closed, terminated;
   double timer;
   WorkerAgent *agent;
@@ -17,7 +18,6 @@ typedef struct {
 
 static void worker_globals(ZxRuntime *, ZxValue);
 static void peer_frame_globals(ZxRuntime *, ZxValue);
-static void worker_stream_globals(ZxRuntime *, ZxValue);
 static void schedule_worker(WorkerRealm *, double);
 
 static void trace_worker(void *data, void (*mark)(ZxValue)) {
@@ -28,6 +28,7 @@ static void trace_worker(void *data, void (*mark)(ZxValue)) {
   mark(w->clients);
   mark(w->endpoints);
   mark(w->relays);
+  mark(w->service);
 }
 
 static int worker_closed(WorkerRealm *w) {
@@ -87,15 +88,16 @@ static WorkerRealm *worker_realm(ZxRuntime *r, ZxValue source, ZxValue url,
 static ZxValue worker_message(ZxRuntime *to, ZxValue value, int *shares) {
   ZxValue seen = zx_array(to, NULL, 0);
   ZxValue copy = clone_item(to, value, seen, 0, 1);
-  *shares = shares_memory(to, seen);
+  if (shares) {
+    *shares = shares_memory(to, seen);
+  }
   /* The map used source object identities while walking cycles. */
   seen.heap->length = 0;
   return copy;
 }
 
 static ZxValue worker_copy(ZxRuntime *to, ZxValue value) {
-  int shares;
-  return worker_message(to, value, &shares);
+  return worker_message(to, value, NULL);
 }
 
 /* The classes of errors in the order of their builtins. */
@@ -364,7 +366,6 @@ static int load_worker(WorkerRealm *w, int worklet) {
     worker_globals(r, scope);
     blob_constructors(r, scope);
     peer_frame_globals(r, scope);
-    worker_stream_globals(r, scope);
   }
   w->started = 1;
   return 1;
@@ -378,6 +379,9 @@ static ZxValue run_worker(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t 
   if (!w->entered) {
     w->entered = 1;
     zx_start(r);
+    if (w->service.type == ZX_ARRAY) { /* The script did not ask for any global. */
+      zx_call(r, zx_builtin(r, ZX_BUILTIN_DOCUMENT), NULL, 0);
+    }
     if (!w->shared && !w->agent) {
       ZxValue pending = w->endpoints;
       for (size_t i = 0; i < pending.heap->length; i++) {

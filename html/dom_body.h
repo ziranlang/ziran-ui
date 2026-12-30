@@ -11,8 +11,13 @@ static ZxValue library_value(ZxRuntime *r, Node *doc, const char *name);
 
 static int library_runs(ZxRuntime *r, Node *doc);
 
+static Node *worker_page(ZxRuntime *);
+
+/* The page whose script runs, or in a worker the hidden one for the scripts of the
+ * engine. */
 static Node *active_page(ZxRuntime *r) {
-  return unwrap(host_state(r).heap->items[0]);
+  Node *page = zx_userdata_data(host_state(r).heap->items[0], &node_class);
+  return page ? page : worker_page(r);
 }
 
 /* ACTION is one of those of _body in library/streams.js. */

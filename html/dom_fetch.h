@@ -827,13 +827,8 @@ static ZxValue drain_failed(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   return zx_promise_reject(r, args[0].heap->items[1], args[1]);
 }
 
-static ZxValue window_fetch(ZxRuntime *r, ZxValue fn, const ZxValue *args,
-                            size_t count) {
-  ZxValue document = fn.heap->items[0], request;
-  ZxValue build = zx_native_closure(r, request_constructor, &document, 1);
-  if (!zx_protected_call(r, build, args, count, &request)) {
-    return zx_promise_reject(r, zx_promise_new(r), request);
-  }
+/* Sends REQUEST for DOCUMENT and gives the promise of the response. */
+static ZxValue fetch_request(ZxRuntime *r, ZxValue document, ZxValue request) {
   ZxRoots roots = {r->roots, &request, 1};
   r->roots = &roots;
   ZxValue result, *body = request.heap->items[0].heap->items[REQUEST_BODY].heap->items;
@@ -849,6 +844,19 @@ static ZxValue window_fetch(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   r->roots = roots.parent;
   return result;
+}
+
+static ZxValue window_fetch(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                            size_t count) {
+  ZxValue document = fn.heap->items[0], request;
+  ZxValue build = zx_native_closure(r, request_constructor, &document, 1);
+  if (!zx_protected_call(r, build, args, count, &request)) {
+    return zx_promise_reject(r, zx_promise_new(r), request);
+  }
+  /* A page that a service worker has claimed asks that first. */
+  ZxValue controller = field(r, document, "[[controller]]");
+  return controller.type == ZX_FUNCTION ? library_call(r, controller, &request, 1)
+                                        : fetch_request(r, document, request);
 }
 
 static void preload_url(ZxRuntime *r, ZxValue base, ZxValue input,
@@ -1059,7 +1067,7 @@ static Node *network_document(ZxRuntime *r, Node *owner, const char *src, int po
 }
 
 static ZxValue network_image(ZxRuntime *r, const char *url) {
-  Node *doc = unwrap(host_state(r).heap->items[0]);
+  Node *doc = active_page(r);
   HttpResponse reply = {0};
   int ok = http_request(&reply, url, NULL) && reply.status >= 200 && reply.status < 300;
   char *type = http_header(&reply, "Content-Type"),

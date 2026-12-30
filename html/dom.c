@@ -1953,6 +1953,10 @@ static ZxValue document_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     init_classes(r, *scope);
     worker_event_classes(r);
     language_members(r, *scope);
+    if (field(r, *scope, "importScripts").type == ZX_FUNCTION) { /* not a worklet */
+      worker_page_globals(r, *scope);
+      start_service(r);
+    }
   }
   if (document.type == ZX_VOID) {
     DocumentLoad load = begin_document_load();
@@ -1987,13 +1991,15 @@ static ZxValue rejection_event(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   if (!handled && !zx_promise_notify_unhandled(args[0])) {
     return zx_void();
   }
-  Node *doc = unwrap(host_state(r).heap->items[0]);
+  ZxValue document = host_state(r).heap->items[0];
+  ZxValue target = document.type == ZX_OBJECT ? field(r, document, "defaultView")
+                                              : unwrap(document)->window;
   ZxValue event = new_event(r, "PromiseRejectionEvent",
                             handled ? "rejectionhandled" : "unhandledrejection");
   set_part(r, event, "promise", args[0]);
   set_part(r, event, "reason", zx_promise_value(args[0]));
   set_part(r, event, "cancelable", zx_boolean(!handled));
-  if (dispatch_event(r, doc->window, event) && !handled) {
+  if (dispatch_event(r, target, event) && !handled) {
     zx_report_lost(r, zx_promise_value(args[0]), NULL, r->program.view < 0);
   }
   return zx_void();

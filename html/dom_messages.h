@@ -47,7 +47,8 @@ static void send_message(ZxRuntime *r, ZxValue target, ZxValue event) {
 /* Shared memory stays within one agent cluster. The sender hears nothing of it
  * when a receiver in another one cannot read its message. */
 static int shares_memory(ZxRuntime *r, ZxValue seen) {
-  for (size_t i = 0; i < seen.heap->length; i += 2) {
+  /* Inspect the copies. The originals may belong to another worker runtime. */
+  for (size_t i = 1; i < seen.heap->length; i += 2) {
     ZxValue item = seen.heap->items[i];
     if (item.type == ZX_USERDATA && field(r, item, "growable").type == ZX_BOOLEAN) {
       return 1;

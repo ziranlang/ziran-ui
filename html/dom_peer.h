@@ -185,33 +185,78 @@ static void write_peer_sound(ZxRuntime *r, const ZxValue *args) {
 /* The hidden page of a worker, in which the scripts of the engine run. */
 static Node *worker_page(ZxRuntime *r) {
   ZxValue *slot = &host_state(r).heap->items[HOST_WORKER_PAGE];
+  WorkerRealm *w = r->host;
   if (slot->type == ZX_VOID) {
     int nonblocking = r->nonblocking_agent;
     DocumentLoad load = {0};
     *slot = allocate_node(r, HTML_DOCUMENT)->self;
+    unwrap(*slot)->address = field(r, field(r, w->scope, "location"), "href");
     create_window(r, unwrap(*slot), zx_void(), &load);
     r->nonblocking_agent = nonblocking;
   }
   return unwrap(*slot);
 }
 
-static const char *const worker_streams[] = {"ReadableStream",
-                                             "ReadableStreamDefaultReader",
-                                             "ReadableStreamBYOBReader",
-                                             "WritableStream",
-                                             "WritableStreamDefaultWriter",
-                                             "TransformStream",
-                                             "ByteLengthQueuingStrategy",
-                                             "CountQueuingStrategy",
-                                             "RTCTransformEvent",
-                                             "RTCRtpScriptTransformer"};
+/* The names of pages that workers have too. */
+static const char *const worker_names[] = {"ReadableStream",
+                                           "ReadableStreamDefaultReader",
+                                           "ReadableStreamBYOBReader",
+                                           "WritableStream",
+                                           "WritableStreamDefaultWriter",
+                                           "TransformStream",
+                                           "ByteLengthQueuingStrategy",
+                                           "CountQueuingStrategy",
+                                           "RTCTransformEvent",
+                                           "RTCRtpScriptTransformer",
+                                           "fetch",
+                                           "Headers",
+                                           "Request",
+                                           "Response",
+                                           "FormData",
+                                           "File",
+                                           "FileReader",
+                                           "URLSearchParams",
+                                           "URLPattern",
+                                           "atob",
+                                           "btoa",
+                                           "caches",
+                                           "Cache",
+                                           "CacheStorage",
+                                           "indexedDB",
+                                           "IDBKeyRange",
+                                           "IDBCursor",
+                                           "IDBCursorWithValue",
+                                           "IDBDatabase",
+                                           "IDBFactory",
+                                           "IDBIndex",
+                                           "IDBObjectStore",
+                                           "IDBOpenDBRequest",
+                                           "IDBRequest",
+                                           "IDBTransaction",
+                                           "IDBVersionChangeEvent",
+                                           "cookieStore",
+                                           "CookieStore",
+                                           "TextEncoderStream",
+                                           "TextDecoderStream",
+                                           "CompressionStream",
+                                           "DecompressionStream",
+                                           "ReadableStreamDefaultController",
+                                           "ReadableByteStreamController",
+                                           "ReadableStreamBYOBRequest",
+                                           "WritableStreamDefaultController",
+                                           "TransformStreamDefaultController",
+                                           "WebSocket",
+                                           "XMLHttpRequest",
+                                           "BroadcastChannel",
+                                           "MediaSource",
+                                           "MediaSourceHandle"};
 
-/* Gives a worker the streams of pages when it first asks for one of them. */
-static ZxValue worker_stream(ZxRuntime *r, ZxValue fn, const ZxValue *args,
-                             size_t count) {
+/* Gives a worker what pages have when it first asks for one of the names. */
+static ZxValue worker_page_value(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                                 size_t count) {
   int i = (int)fn.heap->items[0].number;
   WorkerRealm *w = r->host;
-  ZxValue value = count ? args[0] : zx_void(), key = zx_utf8(r, worker_streams[i]);
+  ZxValue value = count ? args[0] : zx_void(), key = zx_utf8(r, worker_names[i]);
   if (!count) {
     HeldHeap held = hold_heap(r);
     value = zx_get(r, worker_page(r)->window, key);
@@ -221,14 +266,14 @@ static ZxValue worker_stream(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   return value;
 }
 
-static void worker_stream_globals(ZxRuntime *r, ZxValue scope) {
-  for (int i = 0; i < (int)(sizeof worker_streams / sizeof *worker_streams); i++) {
+static void worker_page_globals(ZxRuntime *r, ZxValue scope) {
+  for (int i = 0; i < (int)(sizeof worker_names / sizeof *worker_names); i++) {
     ZxValue desc = zx_object(r, NULL, NULL, 0), index = zx_number(i),
-            access = zx_native_closure(r, worker_stream, &index, 1);
+            access = zx_native_closure(r, worker_page_value, &index, 1);
     put(r, desc, "get", access);
     put(r, desc, "set", access);
     put(r, desc, "configurable", zx_boolean(1));
-    define_with(r, scope, zx_utf8(r, worker_streams[i]), desc);
+    define_with(r, scope, zx_utf8(r, worker_names[i]), desc);
   }
 }
 
@@ -251,6 +296,32 @@ static ZxValue relay_transform(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   return zx_void();
 }
 
+/* Calls the library function NAME in the worker with OPTIONS and with a function that
+ * sends to RECEIVE. What it gives takes what is sent to the place that this gives. */
+static ZxValue start_relay(WorkerRealm *w, const char *name, ZxValue options,
+                           ZxValue receive) {
+  ZxRuntime *r = w->owner, *child = &w->runtime;
+  if (w->relays.type != ZX_ARRAY) {
+    w->relays = zx_array(r, NULL, 0);
+  }
+  ZxValue place = zx_number((double)w->relays.heap->length), result;
+  push(r, w->relays, receive);
+  HeldHeap held = hold_heap(child);
+  Node *page = worker_page(child);
+  ZxValue all = field(child, page->self, "[[transforms]]");
+  if (all.type != ZX_ARRAY) {
+    all = zx_array(child, NULL, 0);
+    put(child, page->self, "[[transforms]]", all);
+  }
+  ZxValue call[] = {w->scope, worker_copy(child, options),
+                    zx_native_closure(child, relay_transform, &place, 1)};
+  int done =
+      zx_protected_call(child, library_value(child, page, name), call, 3, &result);
+  push(child, all, done ? result : zx_void());
+  release_heap(child, held);
+  return done ? place : zx_null();
+}
+
 /* transform(worker, options, receive): the place of the transform in the worker,
  * nothing while that has not started, or null when it is gone. */
 static ZxValue start_transform(ZxRuntime *r, const ZxValue *args) {
@@ -262,27 +333,31 @@ static ZxValue start_transform(ZxRuntime *r, const ZxValue *args) {
   if (!w->entered) {
     return zx_void();
   }
-  ZxRuntime *child = &w->runtime;
-  if (w->relays.type != ZX_ARRAY) {
-    w->relays = zx_array(r, NULL, 0);
-  }
-  ZxValue place = zx_number((double)w->relays.heap->length), result;
-  push(r, w->relays, args[2]);
-  HeldHeap held = hold_heap(child);
-  Node *page = worker_page(child);
-  ZxValue all = field(child, page->self, "[[transforms]]");
-  if (all.type != ZX_ARRAY) {
-    all = zx_array(child, NULL, 0);
-    put(child, page->self, "[[transforms]]", all);
-  }
-  ZxValue call[] = {w->scope, worker_copy(child, args[1]),
-                    zx_native_closure(child, relay_transform, &place, 1)};
-  int done = zx_protected_call(child, library_value(child, page, "_startTransformer"),
-                               call, 3, &result);
-  push(child, all, done ? result : zx_void());
-  release_heap(child, held);
+  ZxValue place = start_relay(w, "_startTransformer", args[1], args[2]);
   schedule_worker(w, 0);
-  return done ? place : zx_null();
+  return place;
+}
+
+/* service(worker, options, receive, address): makes a worker that has not started yet
+ * the service worker with the script at ADDRESS. Its place for messages is 0. */
+static void make_service(ZxRuntime *r, const ZxValue *args) {
+  WorkerRealm *w =
+      zx_userdata_data(media_private(r, args[0], HOST_WORKER_KEY), &worker_class);
+  w->service = zx_array(r, args + 1, 2);
+  w->url = args[3];
+}
+
+/* Gives a service worker its globals at the start of its script, which has just made
+ * those of every worker. */
+static void start_service(ZxRuntime *r) {
+  WorkerRealm *w = r->host;
+  if (w->service.type == ZX_ARRAY) {
+    ZxValue *service = w->service.heap->items;
+    w->service = zx_void();
+    if (start_relay(w, "_startService", service[0], service[1]).type == ZX_NULL) {
+      report_worker_error(w, zx_utf8(w->owner, "cannot start the service worker"));
+    }
+  }
 }
 
 /* transform frame(worker, place, frame): whether the worker has it. */
@@ -305,7 +380,7 @@ static ZxValue send_to_transform(ZxRuntime *r, const ZxValue *args) {
 
 /* peer(action, …) */
 static ZxValue run_peer(ZxRuntime *r, const ZxValue *args) {
-  char action[32];
+  char action[64];
   member_name(*args++, action);
   if (!strcmp(action, "send")) {
     return send_datagram(r, args);
@@ -369,6 +444,10 @@ static ZxValue run_peer(ZxRuntime *r, const ZxValue *args) {
   }
   if (!strcmp(action, "transform")) {
     return start_transform(r, args);
+  }
+  if (!strcmp(action, "service")) {
+    make_service(r, args);
+    return zx_void();
   }
   if (!strcmp(action, "transform frame")) {
     return send_to_transform(r, args);

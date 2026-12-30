@@ -121,7 +121,7 @@ static ZxValue library_task(ZxRuntime *r, ZxValue fn, const ZxValue *args,
 static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                             size_t count) {
   Node *page = unwrap(fn.heap->items[0]);
-  char action[32];
+  char action[64];
   member_name(args[0], action);
   if (!strcmp(action, "peer")) {
     ZxValue given[7] = {{0}};
@@ -188,6 +188,17 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     char name[64];
     member_name(args[1], name);
     return library_value(r, page, name);
+  }
+  if (!strcmp(action, "request")) { /* What fetch() does without a service worker. */
+    return fetch_request(r, page->self, args[1]);
+  }
+  if (!strcmp(action, "control")) { /* Lets a function answer the requests of a page. */
+    put(r, args[1], "[[controller]]", args[2]);
+    return zx_void();
+  }
+  if (!strcmp(action, "port")) { /* Takes a port from the program. */
+    return transfer_ports(r, zx_array(r, args + 1, 1), zx_void(), page->self)
+        .heap->items[0];
   }
   if (!strcmp(action, "decrypt")) {
     return decrypt_media(r, args + 1);
