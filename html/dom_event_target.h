@@ -48,6 +48,7 @@ static EventSite event_site(ZxRuntime *r, ZxValue target) {
   name = zx_call(r, zx_builtin(r, ZX_BUILTIN_STATE_NAME), &target, 1);
   return (EventSite){NULL, 0,
                      !zx_same_value(name, zx_utf8(r, "EventTarget")) &&
+                         !zx_same_value(name, zx_utf8(r, "AudioWorkletNode")) &&
                          !zx_same_value(name, zx_utf8(r, "FileReader")) &&
                          !zx_same_value(name, zx_utf8(r, "FontFaceSet")) &&
                          !zx_same_value(name, zx_utf8(r, "XMLHttpRequest")) &&
@@ -429,6 +430,12 @@ static void run_listeners(ZxRuntime *r, ZxValue target, ZxValue event, ZxValue s
   ZxValue key = zx_join_strings(r, zx_utf8(r, "on"), type);
   char name[64];
   member_name(key, name);
+  /* Chromium binds onprocessorerror to the worklet's error listener list. */
+  if (!site.page && !strcmp(name, "onerror") &&
+      zx_same_value(zx_call(r, zx_builtin(r, ZX_BUILTIN_STATE_NAME), &target, 1),
+                    zx_utf8(r, "AudioWorkletNode"))) {
+    key = zx_utf8(r, "onprocessorerror");
+  }
   int window = site.page && !zx_userdata_data(target, &node_class);
   if (site.page && !strncmp(name, "onwebkit", 8)) {
     char lower[64];

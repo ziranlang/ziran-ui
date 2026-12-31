@@ -58,7 +58,7 @@ static unsigned audio_links_width(ZxValue links, int input, int depth) {
 static void worklet_failed(AudioUnit *u, ZxRuntime *child, ZxValue problem) {
   ZxRuntime *r = u->runtime;
   u->failed = 1;
-  ZxValue event = new_event(r, "ErrorEvent", "processorerror");
+  ZxValue event = new_event(r, "ErrorEvent", "error");
   ZxValue text =
       zx_binary(child, 0, zx_utf8(child, "Uncaught "), zx_text(child, problem));
   set_part(r, event, "message", worker_copy(r, text));
@@ -234,7 +234,7 @@ static void worklet_unit(ZxRuntime *r, OfflineContext *ctx, AudioUnit *u,
   ZxValue channel = message_channel(r, zx_void(), NULL, 0),
           peer = field(r, channel, "port2");
   define_hidden(r, node, "port", field(r, channel, "port1"), 0);
-  put(r, node, "onprocessorerror", zx_null());
+  u->processor_error = zx_null();
   size_t index = w->endpoints.heap->length;
   push(r, w->endpoints, peer);
   ZxValue copy = zx_object(r, NULL, NULL, 0);

@@ -372,6 +372,7 @@ struct AudioUnit {
   uint64_t quantum_end;
   unsigned quantum_channels;
   unsigned char widths[32];
+  ZxValue processor_error;
   int failed, idle;
 };
 
@@ -393,6 +394,7 @@ static void audio_trace_unit(void *data, void (*mark)(ZxValue)) {
   mark(u->type);
   mark(u->ring);
   mark(u->track);
+  mark(u->processor_error);
 }
 
 static void audio_free_unit(void *data) {
@@ -495,7 +497,16 @@ static void audio_parameter(ZxRuntime *r, OfflineContext *ctx, AudioUnit *u, int
   define_hidden(r, u->self, key, p->self, 0);
 }
 
-enum { AP_VALUE = 1, AP_RATE, AP_BUFFER, AP_CURVE, AP_TYPE, AP_FFT, AP_BINS };
+enum {
+  AP_VALUE = 1,
+  AP_RATE,
+  AP_BUFFER,
+  AP_CURVE,
+  AP_TYPE,
+  AP_FFT,
+  AP_BINS,
+  AP_PROCESSOR_ERROR
+};
 
 static ZxValue audio_property(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                               size_t count) {
@@ -509,6 +520,16 @@ static ZxValue audio_property(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   ZxValue v = args[1].heap->length > 1 ? call[1] : zx_void();
   switch (abs(slot)) {
+  case AP_PROCESSOR_ERROR:
+    if (u->kind != AU_WORKLET) {
+      dom_exception(r, "TypeError", "Illegal invocation");
+    }
+    if (set) {
+      u->processor_error = handler_value(v);
+      place_handler(r, hidden_state(r, call[0]), zx_utf8(r, "error"),
+                    u->processor_error.type != ZX_NULL, 0);
+    }
+    return u->processor_error;
   case AP_VALUE:
     if (set) {
       u->value = (float)fmin(u->max, fmax(u->min, audio_finite(r, v)));
@@ -1742,6 +1763,9 @@ static ZxValue audio_interfaces(ZxRuntime *r, ZxValue fields, ZxValue base,
       }
       audio_accessor(r, proto, "value", AP_VALUE);
       audio_accessor(r, proto, "automationRate", AP_RATE);
+    }
+    if (k == AU_WORKLET) {
+      audio_accessor(r, proto, "onprocessorerror", AP_PROCESSOR_ERROR);
     }
     if (k == AU_BUFFER || k == AU_CONVOLVER) {
       audio_accessor(r, proto, "buffer", AP_BUFFER);
