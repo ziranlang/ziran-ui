@@ -112,13 +112,12 @@ void layout_scroll_contents(Bundle *b, int index, LayoutContents content) {
    * entirely from its own viewport and the fixed ancestor clips. */
   int retained =
       content.from.paint < content.to.paint && s->overflow_y != OVERFLOW_VISIBLE;
-  int grouped = 0;
   for (int i = content.from.paint; i < content.to.paint; i++) {
     AppPaint *p = &b->scene.paint[i];
     if (app_transform_group(p)) {
-      /* Transformed boxes already extend the content through their nodes,
-       * and their commands cannot move with plain clips. */
-      grouped = 1;
+      /* Transformed boxes already extend the content through their nodes, and
+       * their commands are clipped in their own coordinates, which a move keeps:
+       * see shift_scene(). */
       i = layout_group_end(b, i);
       continue;
     }
@@ -190,7 +189,7 @@ void layout_scroll_contents(Bundle *b, int index, LayoutContents content) {
       retained = 0;
     }
   }
-  if (grouped || n->select_rows) {
+  if (n->select_rows) {
     retained = 0;
   }
   if (layout_sticky(b, index)) {
@@ -230,12 +229,17 @@ static int nested_clip(const Bundle *b, const Node *n) {
   return 0;
 }
 
-/* Within a transformed element every shape is in its own coordinates and moves.
- * Elsewhere only the shapes that came from the contents do; see reposition_shapes(). */
+/* Within a transformed element every shape and clip is in its own coordinates and
+ * moves. Elsewhere only the shapes that came from the contents do; see
+ * reposition_shapes(). The clips there are the port's, CLIP, when given. A fixed
+ * child of the PORT stands on the window. */
 static void reposition_nodes(Bundle *b, Node *n, int dx, int dy, const AppClip *clip,
-                             int own) {
+                             int own, int port) {
   for (int i = 0; i < n->nkids; i++) {
     Node *child = &b->node[n->kids[i]];
+    if (port && b->style[child->style_id].position == POSITION_FIXED) {
+      continue;
+    }
     child->x += dx;
     child->y += dy;
     if (child->transformed) {
@@ -249,10 +253,15 @@ static void reposition_nodes(Bundle *b, Node *n, int dx, int dy, const AppClip *
       child->shape.x += dx;
       child->shape.y += dy;
     }
-    if (clip) {
+    if (own) {
+      if (child->clipped) {
+        child->clip.x += dx;
+        child->clip.y += dy;
+      }
+    } else if (clip) {
       child->clip = *clip;
     }
-    reposition_nodes(b, child, dx, dy, clip, own || child->transformed);
+    reposition_nodes(b, child, dx, dy, clip, own || child->transformed, 0);
   }
 }
 
@@ -295,7 +304,7 @@ ScrollBox *ui_scroll_pan(Bundle *b, UiScroll *state) {
   }
   int dx = move->layout_x - move->x, dy = move->layout_y - move->y;
   layout_scene_scroll(b, move->content, dx, dy, &port);
-  reposition_nodes(b, n, dx, dy, &port, 0);
+  reposition_nodes(b, n, dx, dy, &port, 0, 1);
   reposition_shapes(b, move, dx, dy);
   for (int i = 0; i < move->clip_count; i++) {
     ScrollClip item = move->clips[i];
@@ -340,7 +349,7 @@ int ui_scroll_reposition(Bundle *b, UiScroll *state, AppScrollPaint *paint) {
   LayoutContents content = move->content;
   int dx = move->layout_x - move->x, dy = move->layout_y - move->y;
   layout_scene_scroll(b, content, dx, dy, NULL);
-  reposition_nodes(b, n, dx, dy, NULL, 0);
+  reposition_nodes(b, n, dx, dy, NULL, 0, 1);
   reposition_shapes(b, move, dx, dy);
   if (!dx) {
     *paint = (AppScrollPaint){content.from.paint, content.to.paint, dy};
