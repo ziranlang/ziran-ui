@@ -1,4 +1,4 @@
-// The encoders and decoders of WebCodecs. The engine does the work of Opus, VP8 and VP9
+// The encoders and decoders of WebCodecs. The engine does the work of Opus, VP8, VP9 and AVC
 // (see dom_media_codecs.h), and the plain sound formats are read here. Any other codec is
 // not supported, which isConfigSupported says.
 const refuse = (message) => {
@@ -177,6 +177,25 @@ const video = (codec) =>
       ? "vp9"
       : undefined;
 
+// Baseline AVC with in-band parameter sets. Check each requested level and
+// picture size with the same encoder used for the stream.
+const baseline = /^avc1\.42(?:00|40|80|c0)[0-9a-f]{2}$/i;
+
+function openPictureEncoder(config, probe = false) {
+  const { codec, width, height, framerate = 30 } = config;
+  const avc = baseline.test(codec);
+  return host("codec", avc ? "avc encoder" : "vpx encoder", {
+    bitrate: config.bitrate ?? Math.max(100000, width * height * framerate * 0.1),
+    constant: config.bitrateMode === "constant",
+    framerate,
+    height,
+    level: avc ? parseInt(codec.slice(-2), 16) : 0,
+    probe,
+    vp9: video(codec) === "vp9",
+    width
+  });
+}
+
 const SUPPORT = {
   AudioEncoder: ({ bitrate, codec, numberOfChannels, opus = {}, sampleRate }) =>
     codec === "opus" &&
@@ -192,14 +211,28 @@ const SUPPORT = {
     PLAIN.test(codec)
       ? numberOfChannels <= 32
       : codec === "opus" && numberOfChannels <= 2 && has("opus decoder", {}),
-  VideoEncoder: ({ alpha, bitrateMode, codec, height, scalabilityMode, width }) =>
-    video(codec) !== undefined &&
-    alpha === "discard" &&
-    bitrateMode !== "quantizer" &&
-    width <= 16383 &&
-    height <= 16383 &&
-    (scalabilityMode === undefined || scalabilityMode in LAYERS) &&
-    has("vpx encoder", { width: 16, height: 16 }),
+  VideoEncoder: (config) => {
+    const { alpha, bitrateMode, codec, height, scalabilityMode, width } = config;
+    if (baseline.test(codec)) {
+      return (
+        alpha === "discard" &&
+        config.avc?.format === "annexb" &&
+        bitrateMode === "variable" &&
+        config.hardwareAcceleration !== "prefer-hardware" &&
+        (scalabilityMode === undefined || scalabilityMode === "L1T1") &&
+        openPictureEncoder(config, true) === true
+      );
+    }
+    return (
+      video(codec) !== undefined &&
+      alpha === "discard" &&
+      bitrateMode !== "quantizer" &&
+      width <= 16383 &&
+      height <= 16383 &&
+      (scalabilityMode === undefined || scalabilityMode in LAYERS) &&
+      has("vpx encoder", { width: 16, height: 16 })
+    );
+  },
   VideoDecoder: ({ codec }) => video(codec) !== undefined && has("vpx decoder", {})
 };
 
@@ -508,6 +541,7 @@ function soundEncoder(config, state) {
     }
   };
 }
+
 soundEncoder.prepare = (data, options, state, ready) => {
   const {
     format,
@@ -663,13 +697,10 @@ const PATTERNS = {
 
 function pictureEncoder(config, state) {
   const { codec, framerate = 30, height, scalabilityMode, width } = config;
-  const engine = host("codec", "vpx encoder", {
-    bitrate: config.bitrate ?? Math.max(100000, width * height * framerate * 0.1),
-    constant: config.bitrateMode === "constant",
-    height,
-    vp9: video(codec) === "vp9",
-    width
-  });
+  const engine = openPictureEncoder(config);
+  if (engine === undefined) {
+    throw failure("Cannot open video encoder.");
+  }
   const pattern = PATTERNS[LAYERS[scalabilityMode]];
   let since = 0;
   let first = true;
@@ -713,10 +744,11 @@ function pictureEncoder(config, state) {
     flush() {}
   };
 }
+
 pictureEncoder.prepare = (frame, options, state, ready) => {
   const given = dictionary(options, "parameter 2");
   for (const name of ["av1", "avc", "hevc"]) {
-    void given[name]?.quantizer; // of codecs that no engine here writes
+    void given[name]?.quantizer; // Quantizer mode is unsupported.
   }
   const { keyFrame = false } = given;
   const { duration, format, timestamp } = frame;
@@ -764,6 +796,7 @@ function pictureDecoder(config, state) {
     flush() {}
   };
 }
+
 pictureDecoder.prepare = compressed;
 
 return web({

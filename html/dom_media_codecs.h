@@ -1,10 +1,10 @@
-/* The codecs of media: Opus through libopus, VP8 and VP9 through libvpx. Both are
- * opened when a page first needs one, and without them the page hears that the codec is
- * not supported. library/codecs.js has the WebCodecs classes. */
-enum { OPUS_CODER, OPUS_READER, VPX_CODER, VPX_READER };
+/* The codecs of media: Opus through libopus, VP8 and VP9 through libvpx, AVC through
+ * x264. These are opened when a page first needs one, and without them the page hears
+ * that the codec is not supported. library/codecs.js has the WebCodecs classes. */
+enum { OPUS_CODER, OPUS_READER, VPX_CODER, VPX_READER, AVC_CODER, MEDIA_CODEC_COUNT };
 
 static const char *const media_codecs[] = {"opus encoder", "opus decoder",
-                                           "vpx encoder", "vpx decoder"};
+                                           "vpx encoder", "vpx decoder", "avc encoder"};
 
 /* What of libvpx's structures this file uses, as of its encoder interface 36 and its
  * decoder interface 12. The library refuses a program that expects another one. */
@@ -158,12 +158,20 @@ typedef struct {
   int kind, channels, open;
   unsigned width, height;
   int64_t time;
-  void *opus;
+  void *opus, *avc;
   uint64_t vpx[64];     /* vpx_codec_ctx_t */
   uint64_t image[64];   /* vpx_image_t */
   uint64_t config[256]; /* vpx_codec_enc_cfg_t */
   unsigned char *planes;
 } MediaCodec;
+
+static double codec_option(ZxRuntime *r, ZxValue options, const char *name,
+                           double fallback) {
+  ZxValue value = field(r, options, name);
+  return value.type == ZX_NUMBER ? value.number : fallback;
+}
+
+#include "dom_avc.h"
 
 static void free_media_codec(void *pointer) {
   MediaCodec *codec = pointer;
@@ -171,6 +179,8 @@ static void free_media_codec(void *pointer) {
     opus_library()->close_encoder(codec->opus);
   } else if (codec->open && codec->kind == OPUS_READER) {
     opus_library()->close_decoder(codec->opus);
+  } else if (codec->avc) {
+    avc_library()->close(codec->avc);
   } else if (codec->open) {
     vpx_library()->close(codec->vpx);
   }
@@ -179,12 +189,6 @@ static void free_media_codec(void *pointer) {
 }
 
 static const ZxClass media_codec_class = {"MediaCodec", free_media_codec, NULL};
-
-static double codec_option(ZxRuntime *r, ZxValue options, const char *name,
-                           double fallback) {
-  ZxValue value = field(r, options, name);
-  return value.type == ZX_NUMBER ? value.number : fallback;
-}
 
 static int open_opus_encoder(ZxRuntime *r, MediaCodec *codec, ZxValue options) {
   /* The numbers are those of opus_defines.h. */
@@ -265,8 +269,37 @@ static ZxValue open_media_codec(ZxRuntime *r, const ZxValue *args) {
   char name[64];
   member_name(args[0], name);
   int kind = 0;
-  while (kind < VPX_READER && strcmp(media_codecs[kind], name)) {
+  while (kind < MEDIA_CODEC_COUNT && strcmp(media_codecs[kind], name)) {
     kind++;
+  }
+  if (kind == MEDIA_CODEC_COUNT) {
+    return zx_void();
+  }
+  if (kind == AVC_CODER) {
+    if (!avc_library()) {
+      return zx_void();
+    }
+    unsigned width = (unsigned)codec_option(r, args[1], "width", 0),
+             height = (unsigned)codec_option(r, args[1], "height", 0);
+    void *encoder = open_avc(r, args[1], width, height);
+    if (!encoder) {
+      return zx_void();
+    }
+    if (zx_truth(field(r, args[1], "probe"))) {
+      avc_library()->close(encoder);
+      return zx_boolean(1);
+    }
+    MediaCodec *codec = calloc(1, sizeof *codec);
+    if (!codec || !(codec->planes = malloc((size_t)width * height * 3 / 2))) {
+      avc_library()->close(encoder);
+      free(codec);
+      zx_error("out of memory");
+    }
+    codec->kind = kind;
+    codec->avc = encoder;
+    codec->width = width;
+    codec->height = height;
+    return zx_userdata(r, &media_codec_class, codec, zx_void());
   }
   if (kind < VPX_CODER ? !opus_library() : !vpx_library()) {
     return zx_void();
@@ -373,12 +406,40 @@ static void yuv_to_rgba(const VpxImage *image, unsigned char *out, YuvMatrix m) 
 
 /* frame(codec, pixels, duration, flags, color): [bytes, is key], or an error's text. */
 static ZxValue encode_picture(ZxRuntime *r, MediaCodec *codec, const ZxValue *args) {
-  const Vpx *vpx = vpx_library();
   size_t size;
   const unsigned char *pixels = codec_bytes(r, args[0], &size);
   if (size < (size_t)codec->width * codec->height * 4) {
     zx_error("too few pixels for the encoder");
   }
+  if (codec->kind == AVC_CODER) {
+    const AvcLibrary *avc = avc_library();
+    AvcPicture input, output;
+    avc->init(&input);
+    input.type = (int)args[2].number & VPX_KEY ? AVC_IDR : 0;
+    input.pts = codec->time++;
+    input.format = AVC_I420;
+    input.planes = 3;
+    VpxImage image = {.shown_width = codec->width, .shown_height = codec->height};
+    unsigned char *plane = codec->planes;
+    for (int i = 0; i < 3; i++) {
+      unsigned shift = i ? 1u : 0u;
+      image.planes[i] = input.plane[i] = plane;
+      image.strides[i] = input.stride[i] = (int)(codec->width >> shift);
+      plane += (codec->width >> shift) * (codec->height >> shift);
+    }
+    rgba_to_yuv(pixels, &image, yuv_matrix(r, args[3]));
+    AvcNal *units = NULL;
+    int count = 0;
+    int bytes = avc->encode(codec->avc, &units, &count, &input, &output);
+    if (bytes <= 0 || !count) {
+      return zx_utf8(r, "The AVC frame cannot be encoded.");
+    }
+    /* x264 returns all Annex B units in a single contiguous buffer. */
+    ZxValue result[] = {zx_numeric_array(r, ZX_TA_U8, units->payload, (size_t)bytes),
+                        zx_boolean(output.key)};
+    return zx_array(r, result, 2);
+  }
+  const Vpx *vpx = vpx_library();
   rgba_to_yuv(pixels, (const VpxImage *)codec->image, yuv_matrix(r, args[3]));
   unsigned long duration = (unsigned long)fmax(1, args[1].number);
   int failed = vpx->encode(codec->vpx, codec->image, codec->time, duration,
@@ -430,7 +491,7 @@ static ZxValue decode_picture(ZxRuntime *r, MediaCodec *codec, const ZxValue *ar
 /* Runs an open codec on one frame. Sound is interleaved floats. */
 static ZxValue run_media_codec(ZxRuntime *r, const ZxValue *args) {
   MediaCodec *codec = zx_userdata_data(args[0], &media_codec_class);
-  if (codec->kind == VPX_CODER) {
+  if (codec->kind == VPX_CODER || codec->kind == AVC_CODER) {
     return encode_picture(r, codec, args + 1);
   }
   if (codec->kind == VPX_READER) {
