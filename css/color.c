@@ -464,6 +464,22 @@ static int mix(Parser *p, Color *out) {
   return 1;
 }
 
+static int parse(Parser *p, Color *out);
+
+/* light-dark(<color>, <color>) takes the second color when the element's used color
+ * scheme is dark. color-scheme is settled before any other declaration of the element
+ * (css_writing_declarations), so a later rule that sets it still counts. */
+static int light_dark(Parser *p, Color *out) {
+  Color colors[2];
+  if (!parse(p, &colors[0]) || !take(p, ',') || !parse(p, &colors[1]) ||
+      !take(p, ')')) {
+    return 0;
+  }
+  const Style *scheme = p->style ? p->style : p->parent;
+  *out = colors[scheme && scheme->color_scheme == COLOR_SCHEME_DARK];
+  return 1;
+}
+
 static int parse(Parser *p, Color *out) {
   if (++p->depth > 16 || p->token.truncated) {
     return 0;
@@ -538,6 +554,8 @@ static int parse(Parser *p, Color *out) {
       valid = modern_color(p, name, out);
     } else if (!strcasecmp(name, "color-mix")) {
       valid = mix(p, out);
+    } else if (!strcasecmp(name, "light-dark")) {
+      valid = light_dark(p, out);
     }
   }
   p->depth--;

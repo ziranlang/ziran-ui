@@ -4424,7 +4424,16 @@ static int apply_prop(const char *prop, const char *value, Style *style,
   } else if (strcasecmp(p, "color") == 0) {
     u32 c;
     unsigned alpha;
-    if (!css_color(v, NULL, parent, &c, &alpha)) {
+    /* currentColor in color is the parent's, but light-dark() follows the element's
+     * own color scheme. */
+    const Style *context = parent;
+    Style scheme;
+    if (style->color_scheme != (parent ? parent->color_scheme : 0)) {
+      scheme = parent ? *parent : (Style){0};
+      scheme.color_scheme = style->color_scheme;
+      context = &scheme;
+    }
+    if (!css_color(v, NULL, context, &c, &alpha)) {
       goto bad;
     }
     style->color = style_background_color(c, alpha);
@@ -5531,7 +5540,8 @@ void css_writing_declarations(const CssProperty *text, Style *style,
     if (declaration->important != important ||
         (strcasecmp(declaration->name, "all") &&
          strcasecmp(declaration->name, "writing-mode") &&
-         strcasecmp(declaration->name, "direction"))) {
+         strcasecmp(declaration->name, "direction") &&
+         strcasecmp(declaration->name, "color-scheme"))) {
       continue;
     }
     char value[512];
@@ -5542,6 +5552,13 @@ void css_writing_declarations(const CssProperty *text, Style *style,
       if (wide_keyword(trim(value))) {
         style->writing_mode =
             parent && strcasecmp(trim(value), "initial") ? parent->writing_mode : 0;
+      }
+    } else if (!strcasecmp(declaration->name, "color-scheme")) {
+      /* Early, for light-dark() in any declaration of the element. */
+      Style before = *style;
+      if (!apply_prop(declaration->name, declaration->value, style, parent,
+                      "color-scheme", NULL)) {
+        *style = before;
       }
     } else {
       css_writing_value(declaration->name, trim(value), parent, style);
