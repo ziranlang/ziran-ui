@@ -654,7 +654,8 @@ static uint32_t average(const CssGradientPaint *p) {
 
 uint32_t css_gradient_sample(const CssGradientPaint *p, double x, double y) {
   const CssGradient *g = p->gradient;
-  long double position;
+  /* 64-bit ARM calculates a long double in software, at every pixel. */
+  double position;
   if (!isfinite(x) || !isfinite(y)) {
     return 0;
   }
@@ -663,18 +664,19 @@ uint32_t css_gradient_sample(const CssGradientPaint *p, double x, double y) {
     return average(p);
   }
   if (!g->kind) {
-    position = ((long double)x - p->center_x) * p->axis_x +
-               ((long double)y - p->center_y) * p->axis_y + p->length / 2;
+    position =
+        (x - p->center_x) * p->axis_x + (y - p->center_y) * p->axis_y + p->length / 2;
   } else if (g->kind == 1) {
     if (p->radius_x <= 0 || p->radius_y <= 0) {
       return g->repeating ? average(p) : g->stops[g->count - 1].color;
     }
-    position = hypotl((long double)x - p->center_x,
-                      ((long double)y - p->center_y) * p->radius_x / p->radius_y);
+    double across = x - p->center_x,
+           down = (y - p->center_y) * p->radius_x / p->radius_y;
+    position = sqrt(across * across + down * down);
   } else {
     position =
         atan2(x - p->center_x, p->center_y - y) / (2 * GRADIENT_PI) - g->angle / 360;
-    position -= floorl(position);
+    position -= floor(position);
   }
   double first = p->positions[0], last = p->positions[g->count - 1];
   if (g->repeating) {
@@ -682,7 +684,7 @@ uint32_t css_gradient_sample(const CssGradientPaint *p, double x, double y) {
     if (period <= 0) {
       return g->stops[g->count - 1].color;
     }
-    position = first + fmodl(position - first, period);
+    position = first + fmod(position - first, period);
     if (position < first) {
       position += period;
     }
@@ -730,8 +732,8 @@ uint32_t css_gradient_sample(const CssGradientPaint *p, double x, double y) {
 
 /* The pair of stops around the pixel X,Y of a linear gradient. */
 static unsigned linear_stop(const CssGradientPaint *p, double x, double y) {
-  long double position = ((long double)x - p->center_x) * p->axis_x +
-                         ((long double)y - p->center_y) * p->axis_y + p->length / 2;
+  double position =
+      (x - p->center_x) * p->axis_x + (y - p->center_y) * p->axis_y + p->length / 2;
   unsigned stop = 0;
   while (stop < p->gradient->count && position >= p->positions[stop]) {
     stop++;
@@ -765,6 +767,22 @@ static void linear_run(const CssGradientPaint *p, double x, double y, unsigned f
   }
 }
 
+/* A small glow on a large box: past the last stop, every pixel has its color. Narrows
+ * the pixels FROM..TO to those within the last stop, and one more on both sides. */
+static void radial_reach(const CssGradientPaint *p, double x, double y, unsigned *from,
+                         unsigned *to) {
+  double last = p->positions[p->gradient->count - 1];
+  if (p->radius_x <= 0 || p->radius_y <= 0 || !isfinite(x) || !isfinite(y)) {
+    return;
+  }
+  double down = (y - p->center_y) * p->radius_x / p->radius_y;
+  double half = last > 0 ? sqrt(fmax(0, last * last - down * down)) + 1 : 1;
+  double left = floor(p->center_x - half - x), right = ceil(p->center_x + half - x) + 1;
+  double count = *to;
+  *from = (unsigned)fmin(count, fmax(0, left));
+  *to = (unsigned)fmin(count, fmax(0, right));
+}
+
 void css_gradient_row(const CssGradientPaint *p, double x, double y, unsigned count,
                       uint32_t *pixels) {
   if (count && !p->gradient->kind && !p->gradient->repeating) {
@@ -773,8 +791,13 @@ void css_gradient_row(const CssGradientPaint *p, double x, double y, unsigned co
     linear_run(p, x, y, 0, count - 1, pixels);
     return;
   }
+  unsigned from = 0, to = count;
+  if (p->gradient->kind == 1 && !p->gradient->repeating) {
+    radial_reach(p, x, y, &from, &to);
+  }
+  uint32_t outside = p->gradient->stops[p->gradient->count - 1].color;
   for (unsigned i = 0; i < count; i++) {
-    pixels[i] = css_gradient_sample(p, x + i, y);
+    pixels[i] = i < from || i >= to ? outside : css_gradient_sample(p, x + i, y);
   }
 }
 

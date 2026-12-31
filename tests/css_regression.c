@@ -48,6 +48,29 @@ static void colors(void) {
   }
 }
 
+/* A row across a glow equals its single pixels, inside and past the last stop. */
+static void glow(void) {
+  static const char *const images[] = {
+      "radial-gradient(circle 17px at 50% 40px, red, blue)",
+      "radial-gradient(30px 9px at 0 20px, red, 40%, transparent 80%)",
+      "radial-gradient(circle 0px at 50px 40px, red, blue)"};
+  Style style = {0};
+  CssNumericContext ctx = {0};
+  for (int n = 0; n < 3; n++) {
+    CssGradient g;
+    CssGradientPaint p;
+    assert(css_gradient_read(images[n], &style, NULL, &ctx, &g));
+    assert(css_gradient_prepare(&g, 101, 80, &p));
+    for (int y = 0; y < 80; y++) {
+      uint32_t row[101];
+      css_gradient_row(&p, .5, y + .5, 101, row);
+      for (int x = 0; x < 101; x++) {
+        assert(row[x] == css_gradient_sample(&p, x + .5, y + .5));
+      }
+    }
+  }
+}
+
 static void pictures(void) {
   AppImage image = {.w = 100, .h = 80, .object_fit = OBJECT_NONE,
                     .object_x = 50, .object_y = 50};
@@ -83,6 +106,7 @@ static void motion(void) {
 int main(void) {
   named_areas();
   colors();
+  glow();
   pictures();
   motion();
   return 0;
