@@ -185,7 +185,7 @@ void layout_scroll_contents(Bundle *b, int index, LayoutContents content) {
   /* A retained blit moves in window pixels. A transformed ancestor can
    * change both the direction and the distance of that movement. */
   for (int at = index; retained && at >= 0; at = b->node[at].parent) {
-    if (b->style[b->node[at].style_id].transform_set) {
+    if (ui_style_transformed(&b->style[b->node[at].style_id])) {
       retained = 0;
     }
   }

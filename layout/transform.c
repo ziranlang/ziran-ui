@@ -29,10 +29,48 @@ static int linear_identity(const float *m) {
   return m[0] == 1 && m[1] == 0 && m[2] == 0 && m[3] == 1;
 }
 
+/* The translate, rotate and scale properties of STYLE as one matrix L, T: they apply
+ * in that order, before the transform property. */
+static void individual_matrix(const Style *style, float l[6]) {
+  const float *v = style->individual;
+  l[0] = l[3] = 1;
+  l[1] = l[2] = l[4] = l[5] = 0;
+  if (style->individual_set & INDIVIDUAL_TRANSLATE) {
+    l[4] = v[0];
+    l[5] = v[1];
+  }
+  if (style->individual_set & INDIVIDUAL_ROTATE) {
+    double radians = v[2] * 3.14159265358979323846 / 180;
+    l[0] = l[3] = (float)cos(radians);
+    l[1] = (float)sin(radians);
+    l[2] = -l[1];
+  }
+  if (style->individual_set & INDIVIDUAL_SCALE) {
+    l[0] *= v[3];
+    l[1] *= v[3];
+    l[2] *= v[4];
+    l[3] *= v[4];
+  }
+}
+
+int ui_style_transformed(const Style *style) {
+  return style->transform_set || style->individual_set;
+}
+
 int ui_layout_transform_reserve(const Bundle *b, int index) {
   const Style *style = &b->style[b->node[index].style_id];
   if (b->node[index].ahead) {
     return 1;
+  }
+  if (!ui_style_transformed(style)) {
+    return 0;
+  }
+  if (style->individual_set) {
+    float l[6];
+    individual_matrix(style, l);
+    if (!linear_identity(l) || !whole(l[4]) || !whole(l[5])) {
+      return 1;
+    }
   }
   if (!style->transform_set) {
     return 0;
@@ -208,6 +246,17 @@ void ui_layout_transform_at(const Bundle *b, int index, const float transform[6]
   memcpy(m, transform, 6 * sizeof *m);
   m[4] += (percent[0] * ref.w + percent[2] * ref.h) / 100.0f;
   m[5] += (percent[1] * ref.w + percent[3] * ref.h) / 100.0f;
+  if (style->individual_set) {
+    float l[6], x[6];
+    individual_matrix(style, l);
+    memcpy(x, m, sizeof x);
+    m[0] = l[0] * x[0] + l[2] * x[1];
+    m[1] = l[1] * x[0] + l[3] * x[1];
+    m[2] = l[0] * x[2] + l[2] * x[3];
+    m[3] = l[1] * x[2] + l[3] * x[3];
+    m[4] = l[0] * x[4] + l[2] * x[5] + l[4];
+    m[5] = l[1] * x[4] + l[3] * x[5] + l[5];
+  }
   /* Paint coordinates are absolute, so the origin joins them in scene
    * space: the origin point maps back onto itself. */
   double ox = ref.x + shape_axis(style->origin_x_mode, style->origin_x, ref.w);
@@ -271,7 +320,7 @@ int ui_layout_repaint_group(Bundle *b, int index, int was_faded) {
 void ui_layout_moved(const Bundle *b, int index, int *dx, int *dy) {
   const Node *n = &b->node[index];
   *dx = *dy = 0;
-  if (!n->transformed && b->style[n->style_id].transform_set) {
+  if (!n->transformed && ui_style_transformed(&b->style[n->style_id])) {
     float m[6];
     scene_matrix(b, index, m);
     *dx = (int)nearbyint(m[4]);
@@ -282,7 +331,7 @@ void ui_layout_moved(const Bundle *b, int index, int *dx, int *dy) {
 void ui_layout_transform(Bundle *b, int index, int reserved, LayoutMark from) {
   Node *n = &b->node[index];
   const Style *style = &b->style[n->style_id];
-  if (!style->transform_set && !n->ahead) {
+  if (!ui_style_transformed(style) && !n->ahead) {
     return;
   }
   float m[6];

@@ -67,6 +67,8 @@ void layout_clear_clips(Bundle *b, int index);
 void ui_layout_clip_path(Bundle *b, int index, int first_paint, int end_paint,
                          LayoutMark all_from);
 int ui_layout_transform_reserve(const Bundle *b, int index);
+/* The element has a transform or a translate, rotate or scale property. */
+int ui_style_transformed(const Style *style);
 void ui_layout_transform(Bundle *b, int index, int reserved, LayoutMark from);
 /* The inset of a side in pixels, or INT_MIN for auto. */
 int layout_inset(const Style *style, int side, int extent);

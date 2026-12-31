@@ -134,6 +134,8 @@ int ui_scroll_mirrored(const Bundle *b, int index, int vertical) {
   for (int at = index; at >= 0; at = b->node[at].parent) {
     const Style *style = &b->style[b->node[at].style_id];
     result ^= style->transform_set && style->transform[vertical ? 3 : 0] < 0;
+    result ^= (style->individual_set & INDIVIDUAL_SCALE) &&
+              style->individual[vertical ? 4 : 3] < 0;
   }
   return result;
 }
