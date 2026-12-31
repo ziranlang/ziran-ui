@@ -8,6 +8,7 @@
 #include "dom_audio_input.h"
 #include "dom_midi.h"
 #include "dom_transform.h"
+#include "dom_webtransport.h"
 #include <glob.h>
 
 static void timing_add(ZxRuntime *, Node *, ZxValue);
@@ -130,6 +131,9 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   if (!strcmp(action, "source handle")) {
     return worker_source_handle(r, args[1], args[2]);
+  }
+  if (!strcmp(action, "transport")) {
+    return transport_host(r, page, args);
   }
   if (!strcmp(action, "peer")) {
     ZxValue given[7] = {{0}};
@@ -304,6 +308,9 @@ static int library_runs(ZxRuntime *r, Node *doc) {
 /* Runs the script that returns NAME. FIELDS and FLAGS are those of the window. */
 static int run_library(ZxRuntime *r, Node *doc, ZxValue fields, ZxValue flags,
                        const char *name) {
+  if (!strncmp(name, "WebTransport", 12) && !transport_secure(r, doc)) {
+    return 0;
+  }
   size_t i = 0, count = sizeof web_libraries / sizeof *web_libraries;
   while (i < count && !token_in(web_libraries[i].names, name)) {
     i++;
