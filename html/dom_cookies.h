@@ -1,5 +1,7 @@
 /* Document cookies live in the browsing session. The network transport is
  * credential-free and never imports cookies from the desktop browser. */
+#include <arpa/inet.h>
+
 enum {
   COOKIE_NAME,
   COOKIE_VALUE,
@@ -206,6 +208,24 @@ static ZxValue cookie_jar(ZxRuntime *r, Node *doc) {
   return jar;
 }
 
+/* Secure cookies are available on trustworthy HTTP loopback hosts. Use
+ * the cookie URL's hostname, never a prefix of the embedding page's URL. */
+static int cookie_loopback(const char *host) {
+  struct in_addr address;
+  if (inet_pton(AF_INET, host, &address) == 1) {
+    return (ntohl(address.s_addr) >> 24) == 127;
+  }
+  if (!strcmp(host, "[::1]")) {
+    return 1;
+  }
+  size_t n = strlen(host);
+  if (n && host[n - 1] == '.') {
+    n--;
+  }
+  return n >= 9 && (n == 9 || host[n - 10] == '.') &&
+         !strncasecmp(host + n - 9, "localhost", 9);
+}
+
 static ZxValue document_cookies(ZxRuntime *r, Node *doc, const ZxValue *write) {
   if (doc->opaque_origin) {
     dom_exception(r, "SecurityError", "opaque documents cannot access cookies");
@@ -230,15 +250,14 @@ static ZxValue document_cookies(ZxRuntime *r, Node *doc, const ZxValue *write) {
       zx_error("out of memory");
     }
   }
-  /* What a program makes itself is as trustworthy as the program. */
-  int secure = !zx_same_value(url_part(r, url, "protocol"), zx_utf8(r, "http:"));
+  char *host = zx_to_utf8(r, url_part(r, url, "hostname"));
+  int secure = !zx_same_value(url_part(r, url, "protocol"), zx_utf8(r, "http:")) ||
+               cookie_loopback(host);
   double now = (double)time(NULL);
   ZxValue result = zx_void();
   if (write) {
     char *line = zx_to_utf8(r, zx_text(r, *write));
-    char *host = zx_to_utf8(r, url_part(r, url, "hostname"));
     store_cookie(r, doc, jar, line, path, host, secure, now);
-    free(host);
     free(line);
   } else {
     ZxValue pairs = zx_array(r, NULL, 0);
@@ -259,6 +278,7 @@ static ZxValue document_cookies(ZxRuntime *r, Node *doc, const ZxValue *write) {
     ZxValue separator = zx_utf8(r, "; ");
     result = zx_array_join(r, pairs, separator);
   }
+  free(host);
   free(path);
   return result;
 }
