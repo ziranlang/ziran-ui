@@ -560,6 +560,11 @@ class SourceBufferList extends Hidden {
     return own(this, "source buffers").list.length;
   }
 }
+Object.defineProperty(SourceBufferList.prototype, Symbol.iterator, {
+  value: Array.prototype[Symbol.iterator],
+  configurable: true,
+  writable: true
+});
 handlers(SourceBufferList, "addsourcebuffer", "removesourcebuffer");
 
 function change(object, list) {
