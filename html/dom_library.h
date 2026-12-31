@@ -5,6 +5,7 @@
 #include "web-library.inc"
 
 #include "dom_picture.h"
+#include "dom_midi.h"
 #include "dom_transform.h"
 #include <glob.h>
 
@@ -123,6 +124,9 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   Node *page = unwrap(fn.heap->items[0]);
   char action[64];
   member_name(args[0], action);
+  if (!strncmp(action, "midi ", 5)) {
+    return midi_host(r, page, action, args);
+  }
   if (!strcmp(action, "source handle")) {
     return worker_source_handle(r, args[1], args[2]);
   }

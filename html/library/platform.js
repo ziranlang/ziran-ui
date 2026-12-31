@@ -58,8 +58,13 @@ class Permissions {
       own(this, "permissions");
       const given = dictionary(descriptor, "parameter 1");
       const name = oneOf(given.name, PERMISSIONS, "PermissionName");
-      const state =
-        GRANTED.includes(name) && host("policy", name) ? "granted" : "denied";
+      const state = (
+        name === "midi"
+          ? !given.sysex && host("midi permission")
+          : GRANTED.includes(name) && host("policy", name)
+      )
+        ? "granted"
+        : "denied";
       return create(PermissionStatus, { kind: "permission", name, state });
     });
   }
