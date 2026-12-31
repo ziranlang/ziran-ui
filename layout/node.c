@@ -1835,6 +1835,121 @@ int layout_sticky(const Bundle *b, int container) {
   return 0;
 }
 
+/* Whether the sticky children of CONTAINER stick by the CSS rules alone, at an inset
+ * from its top, each within a box that is no sticky or fixed one: a retained pan can
+ * keep them in place, see layout_restick(). */
+int layout_sticky_pans(const Bundle *b, int container) {
+  for (int i = 0; i < nsticky; i++) {
+    const Node *n = &b->node[sticky[i].index];
+    if (scrollport(b, sticky[i].index) != container) {
+      continue;
+    }
+    if (n->sticky_pushed) {
+      return 0;
+    }
+    for (int at = n->parent; at != container; at = b->node[at].parent) {
+      int position = b->style[b->node[at].style_id].position;
+      if (position == POSITION_STICKY || position == POSITION_FIXED) {
+        return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+static int within(const Bundle *b, int index, int root) {
+  for (; index >= 0; index = b->node[index].parent) {
+    if (index == root) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* Whether a header that keeps a clip or round corners of its own, or a transform,
+ * would move with the contents: the pan restores those in the contents' place. */
+static int stuck_alone(const Bundle *b, const ScrollBox *port, StickyRange r) {
+  for (int i = r.from.paint; i < r.to.paint; i++) {
+    if (app_transform_group(&b->scene.paint[i])) {
+      return 0;
+    }
+  }
+  for (int i = 0; i < port->clip_count; i++) {
+    int index = port->clips[i].index;
+    if (i < port->paint_clips ? index >= r.from.paint && index < r.to.paint
+                              : within(b, index, r.index)) {
+      return 0;
+    }
+  }
+  for (int i = 0; i < port->shaped_count; i++) {
+    int index = port->shaped[i];
+    if (i < port->shaped_paints ? index >= r.from.paint && index < r.to.paint
+                                : within(b, index, r.index)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static void shift_places(Bundle *b, int index, int dy) {
+  Node *n = &b->node[index];
+  n->y += dy;
+  for (int i = 0; i < n->nkids; i++) {
+    shift_places(b, n->kids[i], dy);
+  }
+}
+
+/* As layout_stick() would place the headers of CONTAINER once its contents move DY on.
+ * None may start or stop sticking, which raises or keeps its paints: then 0, for a
+ * layout. With APPLY, after the move, the stuck ones go there. Their clips and corners
+ * are the port's, which stay. */
+int layout_restick(Bundle *b, int container, int dy, int apply) {
+  const ScrollBox *port = b->node[container].scroll;
+  int top = layout_content_clip(b, container).y;
+  for (int i = 0; i < nsticky; i++) {
+    StickyRange r = sticky[i];
+    Node *n = &b->node[r.index];
+    const Style *st = &b->style[n->style_id];
+    if (scrollport(b, r.index) != container || st->inset_mode[0] != STYLE_PX) {
+      continue;
+    }
+    int y = n->y - n->stuck + dy, stuck = top + st->inset[0] - y;
+    if (n->parent >= 0) {
+      const Node *parent = &b->node[n->parent];
+      int limit =
+          parent->y + (n->parent == container ? 0 : dy) + parent->h - (y + n->h);
+      stuck = stuck < limit ? stuck : limit;
+    }
+    stuck = stuck > 0 ? stuck : 0;
+    if (!apply) {
+      if (!stuck != !n->stuck || (stuck && !stuck_alone(b, port, r))) {
+        return 0;
+      }
+      continue;
+    }
+    int by = stuck - n->stuck;
+    if (!by) {
+      continue;
+    }
+    n->stuck = stuck;
+    for (int k = r.from.text; k < r.to.text; k++) {
+      b->scene.text[k].y += by;
+      b->scene.text[k].clip_y += b->scene.text[k].clip_w ? by : 0;
+    }
+    for (int k = r.from.rect; k < r.to.rect; k++) {
+      b->scene.rect[k].y += by;
+    }
+    for (int k = r.from.button; k < r.to.button; k++) {
+      b->scene.button[k].y += by;
+    }
+    for (int k = r.from.image; k < r.to.image; k++) {
+      b->scene.image[k].y += by;
+    }
+    shift_places(b, r.index, by);
+  }
+  return 1;
+}
+
 static const Node *next_sticky(const Bundle *b, int at) {
   int parent = b->node[sticky[at].index].parent;
   while (++at < nsticky) {
