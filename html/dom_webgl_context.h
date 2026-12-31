@@ -249,6 +249,13 @@ static int webgl_capability(GLenum key) {
 #include "dom_webgl_objects.h"
 #include "dom_webgl_programs.h"
 
+/* WebGL exposes draw buffer zero through both non-indexed blend queries.
+ * GLES can keep its global enable flag separate from the indexed state. */
+static GLboolean webgl_is_enabled(WebGLDevice *d, GLenum key) {
+  return key == GL_BLEND && webgl_enabled(d, WX_INDEXED) ? dom_gl.IsEnabledi(key, 0)
+                                                         : dom_gl.IsEnabled(key);
+}
+
 static ZxValue webgl_parameter(ZxRuntime *r, WebGLDevice *d, GLenum key, int second,
                                ZxValue state) {
   int kind_id = webgl_binding_kind(key, second || (key == GL_VERTEX_ARRAY_BINDING &&
@@ -297,7 +304,7 @@ static ZxValue webgl_parameter(ZxRuntime *r, WebGLDevice *d, GLenum key, int sec
   GLboolean flags[4] = {0};
   int n = 1, kind = 0;
   if (webgl_capability(key)) {
-    flags[0] = dom_gl.IsEnabled(key);
+    flags[0] = webgl_is_enabled(d, key);
   } else {
     switch (key) {
     case GL_COLOR_WRITEMASK:
@@ -820,7 +827,7 @@ static ZxValue webgl_call(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t 
     if (!webgl_capability(a[0])) {
       webgl_error(d, GL_INVALID_ENUM);
     } else if (op == W_ENABLED) {
-      enabled = dom_gl.IsEnabled(a[0]);
+      enabled = webgl_is_enabled(d, a[0]);
     } else if (op == W_ENABLE) {
       dom_gl.Enable(a[0]);
     } else {

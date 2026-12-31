@@ -73,7 +73,8 @@
   X(CompressedTexImage3D) X(CompressedTexSubImage2D) X(CompressedTexSubImage3D)
 /* Only extensions use these, which stay hidden without them. */
 #define DOM_GLES_MORE(X) \
-  X(Enablei, "OES") X(Disablei, "OES") X(BlendEquationi, "OES") \
+  X(Enablei, "OES") X(Disablei, "OES") X(IsEnabledi, "OES") \
+  X(BlendEquationi, "OES") \
   X(BlendEquationSeparatei, "OES") X(BlendFunci, "OES") \
   X(BlendFuncSeparatei, "OES")X(ColorMaski, "OES")
 // clang-format on

@@ -179,6 +179,12 @@ static int webgl_supports(const WebGLDevice *d, int extension) {
   if (!(webgl_extensions[extension].versions & (d->second ? WX_SECOND : WX_FIRST))) {
     return 0;
   }
+  if (extension == WX_INDEXED &&
+      !(dom_gl.Enablei && dom_gl.Disablei && dom_gl.IsEnabledi &&
+        dom_gl.BlendEquationi && dom_gl.BlendEquationSeparatei && dom_gl.BlendFunci &&
+        dom_gl.BlendFuncSeparatei && dom_gl.ColorMaski)) {
+    return 0;
+  }
   if (extension == WX_MULTIVIEW) {
     return d->max_views >= 2;
   }
