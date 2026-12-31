@@ -274,7 +274,10 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     put(r, page->self, "[[cookies]]", args[1]);
     return zx_void();
   }
-  if (!strcmp(action, "opaque")) { /* Whether the page may not keep data. */
+  if (!strcmp(action, "storage origin")) {
+    return zx_boolean(page->has_storage_origin);
+  }
+  if (!strcmp(action, "opaque")) {
     return zx_boolean(page->opaque_origin);
   }
   if (!strcmp(action, "dispatch")) {

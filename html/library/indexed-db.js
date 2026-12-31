@@ -1478,7 +1478,7 @@ function deleteDatabase(database, request, done) {
 }
 
 function needOrigin() {
-  if (host("opaque")) {
+  if (!host("storage origin")) {
     throw fail(
       "SecurityError",
       "Access to the IndexedDB API is denied in this context."

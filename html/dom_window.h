@@ -259,7 +259,7 @@ static void create_window(ZxRuntime *r, Node *doc, ZxValue proxy, DocumentLoad *
   put(r, fields, "matchMedia", zx_native_closure(r, match_media, &doc->self, 1));
   canvas_globals(r, fields);
   origin_globals(r, fields);
-  worker_globals(r, fields);
+  worker_globals(r, fields, doc->has_storage_origin);
   audio_globals(r, fields);
   ZxValue css = zx_object(r, NULL, NULL, 0);
   put(r, css, "supports", zx_native_closure(r, supports_css, NULL, 0));

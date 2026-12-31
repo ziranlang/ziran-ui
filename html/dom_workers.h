@@ -12,11 +12,12 @@ typedef struct {
   ZxValue relays;  /* functions of the owner that transforms in the worker call */
   ZxValue service; /* what the page library gave a service worker */
   int module, shared, extended, credentials, started, entered, closed, terminated;
+  int has_storage_origin;
   double timer;
   WorkerAgent *agent;
 } WorkerRealm;
 
-static void worker_globals(ZxRuntime *, ZxValue);
+static void worker_globals(ZxRuntime *, ZxValue, int);
 static void peer_frame_globals(ZxRuntime *, ZxValue);
 static void schedule_worker(WorkerRealm *, double);
 
@@ -377,7 +378,7 @@ static int load_worker(WorkerRealm *w, int worklet) {
     put(r, scope, "importScripts", zx_native_closure(r, import_scripts, &module, 1));
     init_events(r, scope);
     init_timers(r, scope);
-    worker_globals(r, scope);
+    worker_globals(r, scope, w->has_storage_origin);
     blob_constructors(r, scope);
     peer_frame_globals(r, scope);
   }
@@ -532,6 +533,12 @@ static ZxValue worker_constructor(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   int extended = shared && options.type == ZX_OBJECT &&
                  zx_truth(field(r, options, "extendedLifetime"));
+  /* Web IDL conversion precedes the storage-key check. Never consult the
+   * registry or load a script for an opaque SharedWorker creator. */
+  int has_storage_origin = zx_truth(fn.heap->items[1]);
+  if (shared && !has_storage_origin) {
+    dom_exception(r, "SecurityError", "SharedWorker requires a storage origin");
+  }
   WorkerRealm *w = NULL;
   for (size_t i = 0; shared && i < registry.heap->length; i++) {
     WorkerRealm *item = zx_userdata_data(registry.heap->items[i], &worker_class);
@@ -543,6 +550,11 @@ static ZxValue worker_constructor(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   if (!w) {
     w = worker_realm(r, script_source(r, url, module), url, name, module, shared);
+    /* Local blob scripts inherit the creator's origin. Data URLs create
+     * opaque workers, including for their own nested constructors. */
+    char *address = zx_to_utf8(r, url);
+    w->has_storage_origin = has_storage_origin && !strncasecmp(address, "blob:", 5);
+    free(address);
     if (shared) {
       w->extended = extended;
       w->credentials = credentials;
@@ -572,9 +584,9 @@ static ZxValue worker_constructor(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   return client;
 }
 
-static void worker_globals(ZxRuntime *r, ZxValue fields) {
-  ZxValue registry = zx_array(r, NULL, 0), empty = zx_void();
-  put(r, fields, "Worker", zx_native_closure(r, worker_constructor, &empty, 1));
-  put(r, fields, "SharedWorker",
-      zx_native_closure(r, worker_constructor, &registry, 1));
+static void worker_globals(ZxRuntime *r, ZxValue fields, int has_storage_origin) {
+  ZxValue captures[] = {zx_void(), zx_boolean(has_storage_origin)};
+  put(r, fields, "Worker", zx_native_closure(r, worker_constructor, captures, 2));
+  captures[0] = zx_array(r, NULL, 0);
+  put(r, fields, "SharedWorker", zx_native_closure(r, worker_constructor, captures, 2));
 }
