@@ -20,6 +20,36 @@ static ZxValue viewer_length(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   return zx_number(field(r, state, "items").heap->length);
 }
 
+/* Plugin lookups create a MimeType for the receiving plugin. The navigator's
+ * two arrays, by contrast, retain their objects across lookups. */
+static ZxValue viewer_item(ZxRuntime *r, ZxValue receiver, int key, size_t index) {
+  ZxValue state = webidl_state(r, receiver, key);
+  ZxValue items = field(r, state, "items");
+  if (index >= items.heap->length) {
+    return zx_null();
+  }
+  ZxValue item = items.heap->items[index];
+  if (key != HOST_PLUGIN_KEY) {
+    return item;
+  }
+  ZxValue source = webidl_state(r, item, HOST_MIME_TYPE_KEY);
+  ZxValue type = own_fields(r);
+  put(r, type, "type", field(r, source, "type"));
+  put(r, type, "description", field(r, source, "description"));
+  put(r, type, "suffixes", field(r, source, "suffixes"));
+  put(r, type, "enabledPlugin", receiver);
+  return webidl_instance(r, HOST_MIME_TYPE_KEY, "MimeType", type,
+                         field(r, state, "mimePrototype"));
+}
+
+static ZxValue plugin_type(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                           size_t count) {
+  (void)fn;
+  (void)count;
+  return viewer_item(r, args[1].heap->items[0], HOST_PLUGIN_KEY,
+                     (size_t)args[0].number);
+}
+
 static ZxValue viewer_member(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                              size_t count) {
   (void)fn;
@@ -37,12 +67,12 @@ static ZxValue viewer_member(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   ZxValue items = field(r, state, "items"), names = field(r, state, "names");
   if (op == 0) {
     uint32_t index = webidl_uint32(r, call[1]);
-    return index < items.heap->length ? items.heap->items[index] : zx_null();
+    return viewer_item(r, call[0], key, index);
   }
   ZxValue name = zx_text(r, call[1]);
   for (size_t i = 0; i < items.heap->length; i++) {
     if (zx_same_value(names.heap->items[i], name)) {
-      return items.heap->items[i];
+      return viewer_item(r, call[0], key, i);
     }
   }
   return zx_null();
@@ -90,6 +120,16 @@ static ZxValue viewer_list(ZxRuntime *r, ZxValue scope, const char *name, int ke
   r->roots = &roots;
   for (size_t i = 0; i < items.heap->length; i++) {
     ZxValue place = zx_text(r, zx_number((double)i));
+    if (key == HOST_PLUGIN_KEY) {
+      ZxValue desc = own_fields(r);
+      put(r, desc, "get", receiver_function(r, plugin_type, zx_number(i), "get", 0));
+      put(r, desc, "configurable", zx_boolean(1));
+      put(r, desc, "enumerable", zx_boolean(1));
+      define_with(r, list, place, desc);
+      put(r, desc, "enumerable", zx_boolean(0));
+      define_with(r, list, names.heap->items[i], desc);
+      continue;
+    }
     define_with(r, list, place, property_of(r, items.heap->items[i], 0, 1));
     define_with(r, list, names.heap->items[i],
                 property_of(r, items.heap->items[i], 0, 0));
@@ -133,6 +173,7 @@ static void viewer_lists(ZxRuntime *r, ZxValue state) {
     put(r, plugin, "name", zx_utf8(r, plugins[i]));
     put(r, plugin, "description", description);
     put(r, plugin, "filename", zx_utf8(r, "internal-pdf-viewer"));
+    put(r, plugin, "mimePrototype", class_prototype(r, scope, "MimeType"));
     put(r, plugin, "items", field(r, kinds, "items"));
     put(r, plugin, "names", field(r, kinds, "names"));
     push(r, field(r, made, "names"), field(r, plugin, "name"));
