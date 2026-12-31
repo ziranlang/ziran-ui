@@ -157,6 +157,7 @@ typedef struct {
   char *extensions;
   uint64_t enabled;
   int width, height, lost, dirty, p3, unpack_p3;
+  GLint colors, max_layers, max_views, native_views;
   GLint attribute_count;
   int *attribute_kinds;
   /* GLES integer queries can clamp unsigned masks at INT_MAX. Keep the
@@ -240,6 +241,18 @@ static int webgl_resize(WebGLDevice *d, int width, int height) {
     if (!d->extensions) {
       webgl_unbind(d, old);
       return 0;
+    }
+    if (d->second) {
+      dom_gl.GetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &d->colors);
+      dom_gl.GetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &d->max_layers);
+      d->native_views = dom_gl.FramebufferTextureMultiviewOVR &&
+                        strstr(d->extensions, "GL_OVR_multiview2");
+      if (d->native_views) {
+        dom_gl.GetIntegerv(GL_MAX_VIEWS_OVR, &d->max_views);
+      } else {
+        /* Limit work submitted by one draw to the WebGL stereo pair. */
+        d->max_views = d->max_layers >= 2 ? 2 : 0;
+      }
     }
     dom_gl.GetIntegerv(GL_MAX_VERTEX_ATTRIBS, &d->attribute_count);
     if (d->attribute_count <= 0 ||

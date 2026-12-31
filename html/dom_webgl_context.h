@@ -466,7 +466,11 @@ static ZxValue webgl_parameter(ZxRuntime *r, WebGLDevice *d, GLenum key, int sec
       return zx_null();
     }
     if (kind == ZX_TA_I32) {
-      dom_gl.GetIntegerv(key, integers);
+      if (key == GL_MAX_VIEWS_OVR) {
+        integers[0] = d->max_views;
+      } else {
+        dom_gl.GetIntegerv(key, integers);
+      }
     } else if (kind == ZX_TA_F32) {
       dom_gl.GetFloatv(key, floats);
     } else {
@@ -785,7 +789,14 @@ static ZxValue webgl_call(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t 
     if (a[0] & ~(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT)) {
       webgl_error(d, GL_INVALID_VALUE);
     } else {
-      dom_gl.Clear(a[0]);
+      WebGLObject *fb;
+      int passes = webgl_passes(d, state, &fb, NULL);
+      for (int i = passes - 1; i >= 0; i--) {
+        if (passes > 1) {
+          webgl_select_view(d, fb, i);
+        }
+        dom_gl.Clear(a[0]);
+      }
       if (a[0] & GL_COLOR_BUFFER_BIT) {
         d->dirty = 1;
         canvas_changed(r, c, zx_void());
@@ -815,7 +826,9 @@ static ZxValue webgl_call(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t 
     }
     break;
   case W_READ:
-    webgl_pixels(d, a, out, length);
+    if (webgl_readable(d, state)) {
+      webgl_pixels(d, a, out, length);
+    }
     break;
   case W_FLUSH:
     dom_gl.Flush();

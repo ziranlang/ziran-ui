@@ -153,9 +153,9 @@ static void webgl_indexed(int op, const GLuint *a) {
 }
 
 /* Every list has to hold the draws after its offset before the first one runs. */
-static void webgl_multi_draw(WebGLDevice *d, int op, GLenum mode, GLenum type,
-                             GLint draws, const GLint *lists[3], const size_t *room,
-                             int count) {
+static void webgl_multi_draw(WebGLDevice *d, ZxValue state, int op, GLenum mode,
+                             GLenum type, GLint draws, const GLint *lists[3],
+                             const size_t *room, int count) {
   if (draws < 0) {
     webgl_error(d, GL_INVALID_VALUE);
     return;
@@ -176,9 +176,9 @@ static void webgl_multi_draw(WebGLDevice *d, int op, GLenum mode, GLenum type,
     GLuint first = lists[0][i], second = lists[1][i],
            third = count > 2 ? lists[2][i] : 0;
     if (op == WA_ARRAYS || op == WA_INSTANCED) {
-      webgl_draw(d, op, (GLuint[]){mode, first, second, third});
+      webgl_draw(d, state, op, (GLuint[]){mode, first, second, third});
     } else {
-      webgl_draw(d, op, (GLuint[]){mode, first, type, second, third});
+      webgl_draw(d, state, op, (GLuint[]){mode, first, type, second, third});
     }
   }
 }
@@ -273,14 +273,13 @@ static ZxValue webgl_extension_call(ZxRuntime *r, ZxValue fn, const ZxValue *arg
     break;
   case WM_MULTI:
     /* The element calls have the type after their first list. */
-    webgl_multi_draw(d, op, a[0], a[3], a[strlen(sig) - 1], lists, room, listed);
+    webgl_multi_draw(d, state, op, a[0], a[3], a[strlen(sig) - 1], lists, room, listed);
     if (d->dirty) {
       canvas_changed(r, c, zx_void());
     }
     break;
   case WM_VIEWS:
-    dom_gl.FramebufferTextureMultiviewOVR(a[0], a[1], object ? object->id : 0, a[3],
-                                          a[4], a[5]);
+    webgl_attach_views(d, state, a, object);
     break;
   case WM_SHADER: {
     GLint compiled = 0, length = 0;

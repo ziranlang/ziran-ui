@@ -412,6 +412,31 @@ static ZxValue webgl_attachment(WebGLDevice *d, ZxValue state, const GLint *a) {
     webgl_error(d, GL_INVALID_ENUM);
     return zx_null();
   }
+  if (a[2] == GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_NUM_VIEWS_OVR ||
+      a[2] == GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_BASE_VIEW_INDEX_OVR) {
+    int slot = webgl_view_slot(d, a[1]);
+    if (!webgl_enabled(d, WX_MULTIVIEW) || slot < 0 ||
+        !webgl_target(d, WG_FRAMEBUFFER, a[0])) {
+      webgl_error(d, GL_INVALID_ENUM);
+      return zx_null();
+    }
+    WebGLObject *fb = webgl_framebuffer(state, a[0]);
+    if (!fb) {
+      webgl_error(d, GL_INVALID_OPERATION);
+      return zx_null();
+    }
+    dom_gl.GetFramebufferAttachmentParameteriv(
+        a[0], a[1], GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
+    if (type != GL_TEXTURE) {
+      webgl_error(d, GL_INVALID_OPERATION);
+      return zx_null();
+    }
+    WebGLView view = fb->layers ? fb->layers[slot] : (WebGLView){0};
+    return zx_number(a[2] == GL_FRAMEBUFFER_ATTACHMENT_TEXTURE_BASE_VIEW_INDEX_OVR
+                         ? view.base
+                     : view.count ? view.count
+                                  : 1);
+  }
   if (a[2] == GL_FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) {
     dom_gl.GetFramebufferAttachmentParameteriv(
         a[0], a[1], GL_FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE, &type);
@@ -600,6 +625,11 @@ static ZxValue webgl_image_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   ZxValue result = zx_void();
   GLint v = 0, *samples = NULL;
+  if ((op == WI_COPY || op == WI_COPY_SUB || op == WI_COPY_SUB3 || op == WI_BLIT) &&
+      !webgl_readable(d, state)) {
+    webgl_unbind(d, old);
+    return result;
+  }
   switch (op) {
   case WI_STORE:
     if (a[0] != GL_UNPACK_ALIGNMENT && a[0] != GL_PACK_ALIGNMENT) {
@@ -608,14 +638,22 @@ static ZxValue webgl_image_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
       dom_gl.PixelStorei(a[0], a[1]);
     }
     break;
-  case WI_STATUS:
-    result = zx_number(dom_gl.CheckFramebufferStatus(a[0]));
+  case WI_STATUS: {
+    WebGLObject *fb;
+    GLenum status = dom_gl.CheckFramebufferStatus(a[0]);
+    if (status == GL_FRAMEBUFFER_COMPLETE && !webgl_views(d, state, a[0], &fb)) {
+      status = GL_FRAMEBUFFER_INCOMPLETE_VIEW_TARGETS_OVR;
+    }
+    result = zx_number(status);
     break;
+  }
   case WI_TEXTURE:
     dom_gl.FramebufferTexture2D(a[0], a[1], a[2], a[3], a[4]);
+    webgl_record_view(d, state, a[0], a[1], (WebGLView){0});
     break;
   case WI_RENDERBUFFER:
     dom_gl.FramebufferRenderbuffer(a[0], a[1], a[2], a[3]);
+    webgl_record_view(d, state, a[0], a[1], (WebGLView){0});
     break;
   case WI_ATTACHMENT:
     result = webgl_attachment(d, state, a);
@@ -668,21 +706,28 @@ static ZxValue webgl_image_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     dom_gl.SamplerParameterf(a[0], a[1], f);
     break;
   case WI_CLEAR_F:
-    dom_gl.ClearBufferfv(a[0], a[1], data);
-    d->dirty = 1;
-    break;
   case WI_CLEAR_I:
-    dom_gl.ClearBufferiv(a[0], a[1], data);
-    d->dirty = 1;
-    break;
   case WI_CLEAR_U:
-    dom_gl.ClearBufferuiv(a[0], a[1], data);
-    d->dirty = 1;
+  case WI_CLEAR_FI: {
+    WebGLObject *fb;
+    int passes = webgl_passes(d, state, &fb, NULL);
+    for (int i = passes - 1; i >= 0; i--) {
+      if (passes > 1) {
+        webgl_select_view(d, fb, i);
+      }
+      if (op == WI_CLEAR_F) {
+        dom_gl.ClearBufferfv(a[0], a[1], data);
+      } else if (op == WI_CLEAR_I) {
+        dom_gl.ClearBufferiv(a[0], a[1], data);
+      } else if (op == WI_CLEAR_U) {
+        dom_gl.ClearBufferuiv(a[0], a[1], data);
+      } else {
+        dom_gl.ClearBufferfi(a[0], a[1], f, a[3]);
+      }
+      d->dirty = 1;
+    }
     break;
-  case WI_CLEAR_FI:
-    dom_gl.ClearBufferfi(a[0], a[1], f, a[3]);
-    d->dirty = 1;
-    break;
+  }
   case WI_READ:
     dom_gl.ReadBuffer(a[0]);
     break;
@@ -730,6 +775,7 @@ static ZxValue webgl_image_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     break;
   case WI_LAYER:
     dom_gl.FramebufferTextureLayer(a[0], a[1], a[2], a[3], a[4]);
+    webgl_record_view(d, state, a[0], a[1], (WebGLView){0});
     break;
 
   case WI_COPY_SUB3:

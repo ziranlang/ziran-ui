@@ -296,7 +296,14 @@ static ZxValue webgl_program_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   GLenum type = 0;
   switch (op) {
   case WP_SOURCE:
-    dom_gl.ShaderSource(id, 1, (const char *const *)&input, NULL);
+    shader->owner = text;
+    if (webgl_enabled(d, WX_MULTIVIEW) && !d->native_views &&
+        strstr(input, "GL_OVR_multiview2")) {
+      webgl_view_source(d, shader, input);
+    } else {
+      shader->views = 0;
+      dom_gl.ShaderSource(id, 1, (const char *const *)&input, NULL);
+    }
     break;
   case WP_COMPILE: {
     /* A driver cache hit can leave the previous failed compilation's log
@@ -331,6 +338,10 @@ static ZxValue webgl_program_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   case WP_PROGRAM_PARAMETER:
   case WP_SHADER_PARAMETER:
     result = webgl_program_parameter(d, id, a[1], op == WP_SHADER_PARAMETER);
+    if (program && program->views && program->view_location >= 0 &&
+        a[1] == GL_ACTIVE_UNIFORMS) {
+      result = zx_number(result.number - 1);
+    }
     break;
   case WP_ATTACH:
     dom_gl.AttachShader(id, a[1]);
@@ -346,6 +357,22 @@ static ZxValue webgl_program_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     break;
   case WP_LINK:
     dom_gl.LinkProgram(id);
+    if (webgl_enabled(d, WX_MULTIVIEW) && !d->native_views) {
+      GLint linked = 0;
+      dom_gl.GetProgramiv(id, GL_LINK_STATUS, &linked);
+      if (linked) {
+        program->views = 0;
+        program->view_location = -1;
+        dom_gl.GetAttachedShaders(id, 2, &size, shaders);
+        for (int j = 0; j < size; j++) {
+          WebGLObject *part = webgl_find(state, WG_SHADER, shaders[j], zx_void());
+          if (part && part->views) {
+            program->views = part->views;
+            program->view_location = dom_gl.GetUniformLocation(id, WEBGL_VIEW_ID);
+          }
+        }
+      }
+    }
     webgl_invalidate_locations(state, program);
     break;
   case WP_USE:
@@ -361,6 +388,9 @@ static ZxValue webgl_program_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     result = zx_number(dom_gl.GetFragDataLocation(id, input));
     break;
   case WP_UNIFORM_LOCATION:
+    if (program->views && !strcmp(input, WEBGL_VIEW_ID)) {
+      break;
+    }
     location = dom_gl.GetUniformLocation(id, input);
     if (location >= 0) {
       GLint total = 0;
@@ -428,7 +458,9 @@ static ZxValue webgl_program_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
         output && *output ? webgl_active_info(r, state, output, size, type) : zx_null();
   } else if (op == WP_SHADER_SOURCE || op == WP_SHADER_LOG || op == WP_PROGRAM_LOG ||
              op == WP_BLOCK_NAME) {
-    result = zx_utf8(r, output ? output : "");
+    result = op == WP_SHADER_SOURCE && shader->owner.type == ZX_STRING
+                 ? shader->owner
+                 : zx_utf8(r, output ? output : "");
   } else if (op == WP_UNIFORM_LOCATION) {
     result = location < 0 ? zx_null()
                           : webgl_wrap(r, state,
@@ -737,7 +769,7 @@ static const struct {
     {"drawElementsInstanced", WA_INDEXED, 0, 0, 5},
     {"drawRangeElements", WA_RANGE, 0, 0, 6}};
 
-static void webgl_draw(WebGLDevice *d, int op, const GLuint *a) {
+static void webgl_draw_layer(WebGLDevice *d, int op, const GLuint *a) {
   GLint program = 0;
   dom_gl.GetIntegerv(GL_CURRENT_PROGRAM, &program);
   if (!program) {
@@ -787,6 +819,31 @@ static void webgl_draw(WebGLDevice *d, int op, const GLuint *a) {
     }
   }
   d->dirty = 1;
+}
+
+static void webgl_draw(WebGLDevice *d, ZxValue state, int op, const GLuint *a) {
+  if (!webgl_enabled(d, WX_MULTIVIEW)) {
+    webgl_draw_layer(d, op, a);
+    return;
+  }
+  GLint id = 0;
+  dom_gl.GetIntegerv(GL_CURRENT_PROGRAM, &id);
+  WebGLObject *program = id ? webgl_find(state, WG_PROGRAM, id, zx_void()) : NULL, *fb;
+  if (!program) {
+    webgl_error(d, GL_INVALID_OPERATION);
+    return;
+  }
+  int passes = webgl_passes(d, state, &fb, program);
+  for (int i = passes - 1; i >= 0; i--) {
+    if (passes > 1) {
+      webgl_select_view(d, fb, i);
+    }
+    if (program->views && program->view_location >= 0) {
+      GLuint index = i;
+      dom_gl.Uniform1uiv(program->view_location, 1, &index);
+    }
+    webgl_draw_layer(d, op, a);
+  }
 }
 
 static void webgl_pointer(WebGLDevice *d, int integer, const GLuint *a) {
@@ -864,7 +921,7 @@ static ZxValue webgl_attribute_call(ZxRuntime *r, ZxValue fn, const ZxValue *arg
   void *pointer = NULL;
   int array = 0;
   if (op == WA_ARRAYS || op == WA_ELEMENTS || op >= WA_INSTANCED) {
-    webgl_draw(d, op, a);
+    webgl_draw(d, state, op, a);
   } else if (index >= (GLuint)d->attribute_count) {
     webgl_error(d, GL_INVALID_VALUE);
     result = op == WA_GET ? zx_null() : zx_void();

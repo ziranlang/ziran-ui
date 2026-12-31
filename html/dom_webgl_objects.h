@@ -4,6 +4,13 @@
  * The private context array traces each live wrapper. Deletion removes that
  * exact wrapper before a recycled driver name can be observed. */
 typedef struct {
+  GLuint texture;
+  GLint level, base, count;
+} WebGLView;
+
+typedef struct {
+  WebGLView *layers;
+  GLint views, view_location;
   ZxValue object;
   ZxValue owner;
   GLint location;
@@ -19,7 +26,14 @@ static void webgl_mark_object(void *data, void (*mark)(ZxValue)) {
   mark(((WebGLObject *)data)->owner);
 }
 
-static const ZxClass webgl_handle = {"WebGL resource", free, webgl_mark_object};
+static void webgl_free_object(void *data) {
+  WebGLObject *object = data;
+  free(object->layers);
+  free(object);
+}
+
+static const ZxClass webgl_handle = {"WebGL resource", webgl_free_object,
+                                     webgl_mark_object};
 
 static WebGLObject *webgl_find(ZxValue state, int kind, GLuint id, ZxValue object) {
   for (size_t i = 2; i < state.heap->length; i++) {
@@ -343,6 +357,7 @@ static void webgl_bind_object(WebGLDevice *d, WebGLObject *o, int kind, int op,
   }
 }
 
+#include "dom_webgl_multiview.h"
 #include "dom_webgl_buffers.h"
 
 static ZxValue webgl_object_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
@@ -506,6 +521,18 @@ static ZxValue webgl_object_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   if (op == WG_DELETE) {
     if (!error) {
+      if (kind == WG_TEXTURE && webgl_enabled(d, WX_MULTIVIEW)) {
+        for (size_t k = 2; k < state.heap->length; k++) {
+          WebGLObject *fb = zx_userdata_data(state.heap->items[k], &webgl_handle);
+          if (fb && fb->layers) {
+            for (int i = 0; i < d->colors + 2; i++) {
+              if (fb->layers[i].texture == o->id) {
+                fb->layers[i] = (WebGLView){0};
+              }
+            }
+          }
+        }
+      }
       if (kind == WG_PROGRAM) {
         webgl_invalidate_locations(state, o);
       }
