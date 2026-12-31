@@ -28,6 +28,8 @@ int layout_resolve_height(const Style *style, int edges_y);
 int layout_node_visible(Bundle *b, int index);
 int layout_out_of_flow(const Style *style);
 int layout_sticky(const Bundle *b, int container);
+int layout_sticky_pans(const Bundle *b, int container);
+int layout_restick(Bundle *b, int container, int dy, int apply);
 void layout_stick(Bundle *b, int container, int top, LayoutMark end);
 
 /* Default colors. Text without a color is black on white, or white on dark gray

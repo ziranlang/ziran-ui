@@ -19,6 +19,7 @@ typedef struct ScrollBox {
   int retained;
   AppShape shape; /* The round corners of a box that slides. */
   int slides; /* CONTENT and CLIPS tell all that it takes to move the contents alone. */
+  int sticks; /* It has sticky children: only a pan that places them moves it. */
   int placed; /* A list box has moved to its first choice. */
   ScrollClip *clips;
   int clip_count, paint_clips, clip_capacity;

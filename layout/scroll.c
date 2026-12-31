@@ -192,12 +192,14 @@ void layout_scroll_contents(Bundle *b, int index, LayoutContents content) {
   if (n->select_rows) {
     retained = 0;
   }
-  if (layout_sticky(b, index)) {
+  /* A pan places the sticky children again; see layout_restick(). */
+  int sticks = layout_sticky(b, index);
+  if (sticks && (retained != SCROLL_PAN || !layout_sticky_pans(b, index))) {
     retained = 0;
   }
   scroll->retained = retained;
-  scroll->slides = content.from.paint < content.to.paint && !n->select_rows &&
-                   !layout_sticky(b, index);
+  scroll->sticks = sticks;
+  scroll->slides = content.from.paint < content.to.paint && !n->select_rows && !sticks;
   if (retained || scroll->slides) {
     scroll->content = content;
   }
@@ -298,11 +300,14 @@ ScrollBox *ui_scroll_pan(Bundle *b, UiScroll *state) {
     return 0;
   }
   Node *n = &b->node[move->index];
+  int dx = move->layout_x - move->x, dy = move->layout_y - move->y;
+  if (move->sticks && !layout_restick(b, move->index, dy, 0)) {
+    return 0;
+  }
   AppClip port = layout_content_clip(b, move->index);
   if (n->clipped) {
     port = app_clip_intersect(port, n->clip);
   }
-  int dx = move->layout_x - move->x, dy = move->layout_y - move->y;
   layout_scene_scroll(b, move->content, dx, dy, &port);
   reposition_nodes(b, n, dx, dy, &port, 0, 1);
   reposition_shapes(b, move, dx, dy);
@@ -317,6 +322,9 @@ ScrollBox *ui_scroll_pan(Bundle *b, UiScroll *state) {
       b->node[item.index].clip = clip;
     }
   }
+  if (move->sticks) {
+    layout_restick(b, move->index, 0, 1);
+  }
   move->layout_x = move->x;
   move->layout_y = move->y;
   move->viewport = port;
@@ -327,7 +335,7 @@ int ui_scroll_reposition(Bundle *b, UiScroll *state, AppScrollPaint *paint) {
   ScrollBox *move = NULL;
   for (ScrollBox *scroll = state->first; scroll; scroll = scroll->next) {
     if (scroll->x != scroll->layout_x || scroll->y != scroll->layout_y) {
-      if (move || !scroll->retained ||
+      if (move || !scroll->retained || scroll->sticks ||
           (scroll->retained == SCROLL_PAN && scroll->clip_count)) {
         return 0;
       }
