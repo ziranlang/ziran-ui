@@ -743,7 +743,7 @@ static int layout_node_inner(Bundle *b, int idx, int x, int y, int avail,
   /* Positioned elements, open dialogs and popovers become the containing block
    * for their descendants; the height stays unresolved until the flush knows the
    * final box. */
-  if (st->position != POSITION_STATIC || st->transform_set ||
+  if (st->position != POSITION_STATIC || ui_style_transformed(st) ||
       b->overlay_root == idx + 1) {
     /* It lies inside the borders. */
     cb_x = bx + css_border_width(st, 3);

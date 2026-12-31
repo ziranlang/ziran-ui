@@ -649,6 +649,77 @@ int css_transform_read(Style *style, const char *text) {
   return transform_parse(style, text);
 }
 
+/* The translate, rotate and scale properties. A translation keeps lengths only, and
+ * the third value of either may only leave the plane alone. */
+static int individual_parse(Style *style, const char *p, const char *v) {
+  const int bit = !strcasecmp(p, "translate") ? INDIVIDUAL_TRANSLATE
+                  : !strcasecmp(p, "rotate")  ? INDIVIDUAL_ROTATE
+                                              : INDIVIDUAL_SCALE;
+  const char *cursor = v;
+  CssLexeme token;
+  if (!transform_read(&cursor, &token)) {
+    return 0;
+  }
+  if (token.kind == CSS_TOKEN_IDENT) {
+    if (strcasecmp(token.text, "none") || !transform_read(&cursor, &token) ||
+        token.kind != CSS_TOKEN_EOF) {
+      return 0;
+    }
+    style->individual_set &= (unsigned char)~bit;
+    return 1;
+  }
+  double arg[3];
+  int unit[3], count = 0;
+  for (cursor = v;;) {
+    const char *at = cursor;
+    if (!transform_read(&cursor, &token)) {
+      return 0;
+    }
+    if (token.kind == CSS_TOKEN_EOF) {
+      break;
+    }
+    cursor = at;
+    if (count == 3 || !transform_number(&cursor, &arg[count], &unit[count])) {
+      return 0;
+    }
+    count++;
+  }
+  float *out = style->individual;
+  if (bit == INDIVIDUAL_ROTATE) {
+    if (count != 1 || (unit[0] != TRANSFORM_ANGLE &&
+                       (unit[0] != TRANSFORM_NUMBER || arg[0] != 0))) {
+      return 0;
+    }
+    out[2] = (float)arg[0];
+  } else if (bit == INDIVIDUAL_SCALE) {
+    for (int i = 0; i < count; i++) {
+      if (unit[i] == TRANSFORM_PERCENT) {
+        arg[i] /= 100;
+      } else if (unit[i] != TRANSFORM_NUMBER) {
+        return 0;
+      }
+    }
+    if (!count || (count == 3 && arg[2] != 1)) {
+      return 0;
+    }
+    out[3] = (float)arg[0];
+    out[4] = (float)(count > 1 ? arg[1] : arg[0]);
+  } else {
+    for (int i = 0; i < count; i++) {
+      if (unit[i] != TRANSFORM_LENGTH && (unit[i] != TRANSFORM_NUMBER || arg[i] != 0)) {
+        return 0;
+      }
+    }
+    if (!count || (count == 3 && arg[2] != 0)) {
+      return 0;
+    }
+    out[0] = (float)arg[0];
+    out[1] = (float)(count > 1 ? arg[1] : 0);
+  }
+  style->individual_set |= (unsigned char)bit;
+  return 1;
+}
+
 /* One position component for transform-origin and circle centers. */
 static int position_component(CssLexeme *token, float *value, unsigned char *mode,
                               int vertical) {
@@ -1843,6 +1914,16 @@ static int inherit_property(const char *p, Style *style, const Style *parent) {
     style->word_spacing = from->word_spacing;
   } else if (!strcasecmp(p, "border-collapse")) {
     style->border_collapse = from->border_collapse;
+  } else if (!strcasecmp(p, "translate") || !strcasecmp(p, "rotate") ||
+             !strcasecmp(p, "scale")) {
+    const int bit = !strcasecmp(p, "translate") ? INDIVIDUAL_TRANSLATE
+                    : !strcasecmp(p, "rotate")  ? INDIVIDUAL_ROTATE
+                                                : INDIVIDUAL_SCALE;
+    const int first = bit == INDIVIDUAL_TRANSLATE ? 0 : bit == INDIVIDUAL_ROTATE ? 2 : 3;
+    style->individual_set =
+        (unsigned char)((style->individual_set & ~bit) | (from->individual_set & bit));
+    memcpy(style->individual + first, from->individual + first,
+           (bit == INDIVIDUAL_ROTATE ? 1 : 2) * sizeof *style->individual);
   } else if (!strcasecmp(p, "transform")) {
     style->transform_set = from->transform_set;
     memcpy(style->transform, from->transform, sizeof style->transform);
@@ -2040,6 +2121,15 @@ static int reset_property(const char *p, const char *v, Style *style,
   }
   if (!strcasecmp(p, "transform")) {
     style->transform_set = 0;
+    return 1;
+  }
+  if (!strcasecmp(p, "translate") || !strcasecmp(p, "rotate") ||
+      !strcasecmp(p, "scale")) {
+    style->individual_set &= (unsigned char)~(!strcasecmp(p, "translate")
+                                                  ? INDIVIDUAL_TRANSLATE
+                                              : !strcasecmp(p, "rotate")
+                                                  ? INDIVIDUAL_ROTATE
+                                                  : INDIVIDUAL_SCALE);
     return 1;
   }
   if (!strcasecmp(p, "transform-box")) {
@@ -4711,6 +4801,11 @@ static int apply_prop(const char *prop, const char *value, Style *style,
     }
   } else if (!strcasecmp(p, "transform")) {
     if (!transform_parse(style, v)) {
+      goto bad;
+    }
+  } else if (!strcasecmp(p, "translate") || !strcasecmp(p, "rotate") ||
+             !strcasecmp(p, "scale")) {
+    if (!individual_parse(style, p, v)) {
       goto bad;
     }
   } else if (!strcasecmp(p, "transform-box")) {
