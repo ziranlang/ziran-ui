@@ -49,6 +49,7 @@ int css_text_decoration_declaration(const char *p, const char *text, Style *s,
     for (int i = 0; i < n; i++) {
       int bit = !strcasecmp(parts[i], "underline")      ? DECORATION_UNDERLINE
                 : !strcasecmp(parts[i], "line-through") ? DECORATION_LINE_THROUGH
+                : !strcasecmp(parts[i], "overline")     ? DECORATION_OVERLINE
                                                         : 0;
       if (line && bit) {
         if (none || (lines & bit)) {
