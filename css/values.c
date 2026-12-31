@@ -4154,6 +4154,10 @@ static int apply_prop(const char *prop, const char *value, Style *style,
       style->object_fit = OBJECT_CONTAIN;
     } else if (!strcasecmp(v, "cover")) {
       style->object_fit = OBJECT_COVER;
+    } else if (!strcasecmp(v, "none")) {
+      style->object_fit = OBJECT_NONE;
+    } else if (!strcasecmp(v, "scale-down")) {
+      style->object_fit = OBJECT_SCALE_DOWN;
     } else if (!strcasecmp(v, "fill") || wide_keyword(v)) {
       style->object_fit =
           !strcasecmp(v, "inherit") && parent ? parent->object_fit : OBJECT_FILL;
