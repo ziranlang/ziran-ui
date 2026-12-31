@@ -11,14 +11,42 @@ typedef struct {
   float box[4];          /* Destination in layout units, before pixel snapping. */
 } ImagePlacement;
 
-/* Cover crops the source. Contain reduces the destination. Fragment lookup
+/* One side of a picture at its own SIZE in a box from AT to AT + *SIDE, placed at
+ * PERCENT of the room left. What falls outside the box is cut from the source. */
+static inline void image_natural_side(double *source, double *length, float *at,
+                                      float *side, int size, int percent) {
+  double from = *at + (double)(*side - size) * percent / 100,
+         left = fmax(from, *at), right = fmin(from + size, *at + *side);
+  right = right > left ? right : left;
+  *source += left - from;
+  *length = right - left;
+  *at = (float)left;
+  *side = (float)(right - left);
+}
+
+/* Cover crops the source. Contain reduces the destination. None shows the source at
+ * its own size, and scale-down does that unless it has to contain. Fragment lookup
  * textures have no intrinsic aspect ratio and always fill the given box. */
 static inline ImagePlacement image_placement(const AppImage *image, int sx, int sy,
                                              int sw, int sh, int fragment) {
   ImagePlacement fit = {.sx = sx, .sy = sy, .sw = sw, .sh = sh};
   int x = image->x, y = image->y, w = image->w, h = image->h;
   int wide = (int64_t)w * sh > (int64_t)h * sw;
-  if (!fragment && image->object_fit == OBJECT_COVER) {
+  int fit_kind = image->object_fit;
+  if (fit_kind == OBJECT_SCALE_DOWN) {
+    fit_kind = sw <= w && sh <= h ? OBJECT_NONE : OBJECT_CONTAIN;
+  }
+  if (!fragment && fit_kind == OBJECT_NONE) {
+    float box[4] = {(float)x, (float)y, (float)w, (float)h};
+    image_natural_side(&fit.sx, &fit.sw, &box[0], &box[2], sw, image->object_x);
+    image_natural_side(&fit.sy, &fit.sh, &box[1], &box[3], sh, image->object_y);
+    fit.box[0] = box[0] + (image->frame_x - roundf(image->frame_x));
+    fit.box[1] = box[1] + (image->frame_y - roundf(image->frame_y));
+    fit.box[2] = box[2];
+    fit.box[3] = box[3];
+    return fit;
+  }
+  if (!fragment && fit_kind == OBJECT_COVER) {
     if (wide) {
       fit.sh = (double)h * sw / w;
       fit.sy += (sh - fit.sh) * image->object_y / 100;
@@ -26,9 +54,8 @@ static inline ImagePlacement image_placement(const AppImage *image, int sx, int 
       fit.sw = (double)w * sh / h;
       fit.sx += (sw - fit.sw) * image->object_x / 100;
     }
-  } else if (!fragment &&
-             (image->object_fit == OBJECT_CONTAIN || image->resource < 0)) {
-    int contain = image->object_fit == OBJECT_CONTAIN;
+  } else if (!fragment && (fit_kind == OBJECT_CONTAIN || image->resource < 0)) {
+    int contain = fit_kind == OBJECT_CONTAIN;
     int fitted = (int)(wide ? (int64_t)h * sw / sh : (int64_t)w * sh / sw);
     fitted = fitted > 0 ? fitted : 1;
     if (wide) {
