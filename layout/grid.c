@@ -146,6 +146,7 @@ int layout_grid(Bundle *b, Node *node, Style *st, int x, int y, int width,
   unsigned columns =
       st->grid_columns && st->grid_columns->count ? st->grid_columns->count : 1;
   unsigned rows = st->grid_rows ? st->grid_rows->count : 0;
+  css_grid_area_extent(st->grid_rows, &rows, &columns);
   if (!css_grid_place(items, count, &columns, &rows, st->grid_flow)) {
     bundle_fatal("grid placement exceeds the 64 by 64 track limit");
   }

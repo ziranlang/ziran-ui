@@ -1798,7 +1798,7 @@ int css_property_inherits(const char *p) {
          !strcasecmp(p, "pointer-events") || !strcasecmp(p, "visibility") ||
          !strcasecmp(p, "color-scheme") || !strcasecmp(p, "text-transform") ||
          !strcasecmp(p, "list-style") || !strcasecmp(p, "list-style-type") ||
-         !strcasecmp(p, "list-style-position");
+         !strcasecmp(p, "list-style-position") || !strcasecmp(p, "text-underline-offset");
 }
 
 static int inherit_property(const char *p, Style *style, const Style *parent) {
@@ -4113,7 +4113,7 @@ static int apply_prop(const char *prop, const char *value, Style *style,
           "line-height",    "letter-spacing", "word-spacing",   "border-collapse",
           "fill",           "text-align",     "white-space",    "cursor",
           "pointer-events", "visibility",     "color-scheme",   "text-transform",
-          "overflow-wrap",  "word-break",     "scrollbar-color"};
+          "overflow-wrap",  "word-break",     "scrollbar-color", "text-underline-offset"};
       for (size_t i = 0; i < sizeof inherited / sizeof *inherited; i++) {
         inherit_property(inherited[i], &reset, parent);
       }
@@ -4121,6 +4121,7 @@ static int apply_prop(const char *prop, const char *value, Style *style,
     reset.text_direction = style->text_direction;
     reset.unicode_bidi = style->unicode_bidi;
     reset.writing_mode = style->writing_mode;
+    reset.color_scheme = style->color_scheme;
     reset.color = style->color;
     inherit_fields(&reset, style, STYLE_COLOR);
     *style = reset;
@@ -5552,6 +5553,8 @@ void css_writing_declarations(const CssProperty *text, Style *style,
       if (wide_keyword(trim(value))) {
         style->writing_mode =
             parent && strcasecmp(trim(value), "initial") ? parent->writing_mode : 0;
+        style->color_scheme =
+            parent && strcasecmp(trim(value), "initial") ? parent->color_scheme : 0;
       }
     } else if (!strcasecmp(declaration->name, "color-scheme")) {
       /* Early, for light-dark() in any declaration of the element. */
@@ -5612,7 +5615,9 @@ void css_declarations(const CssProperty *decls, Style *style, const Style *paren
     }
     Style before = *style;
     Style candidate = *style;
-    Style *target = !strcasecmp(decl->name, "color") ? &candidate : style;
+    /* The prepasses have already resolved both across the whole cascade. */
+    int resolved = !strcasecmp(decl->name, "color") || !strcasecmp(decl->name, "color-scheme");
+    Style *target = resolved ? &candidate : style;
     if (!apply_prop(decl->name, decl->value, target, parent, source, scope)) {
       *style = before;
     } else if (important) {

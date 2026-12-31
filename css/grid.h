@@ -52,6 +52,8 @@ const CssGridTracks *css_grid_with_areas(const CssGridTracks *, const char *,
                                          const CssNumericContext *);
 /* Normalizes the strings of grid-template-areas into the form above; 0 if invalid. */
 int css_grid_areas_read(const char *, char *, size_t);
+/* Include empty cells when computing explicit grid dimensions. */
+void css_grid_area_extent(const CssGridTracks *, unsigned *rows, unsigned *columns);
 /* Lines of a named area along rows (axis 0) or columns (axis 1): the start line and the
  * line after its last track, both from 1. Zero when no area has that name. */
 int css_grid_area_lines(const CssGridTracks *, const char *, int, short[2]);

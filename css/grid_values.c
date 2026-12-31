@@ -292,13 +292,16 @@ int css_grid_declaration(const char *property, const char *value, Style *style,
     if (columns || template || grid) {
       result.grid_columns = from->grid_columns;
     }
-    if (rows || template || grid) {
+    if (template || grid) {
       result.grid_rows = from->grid_rows;
-    }
-    if (areas && !dry_run) {
-      result.grid_rows =
-          css_grid_with_areas(style->grid_rows, from->grid_rows ? from->grid_rows->areas : NULL,
-                              context);
+    } else if ((areas || rows) && !dry_run) {
+      /* Row sizes and named areas cascade independently, even for CSS-wide values. */
+      const CssGridTracks *sizes = rows ? from->grid_rows : style->grid_rows;
+      const CssGridTracks *names = areas ? from->grid_rows : style->grid_rows;
+      result.grid_rows = css_grid_with_areas(sizes, names ? names->areas : NULL, context);
+      if (!result.grid_rows) {
+        return -1;
+      }
     }
     if (auto_columns || grid) {
       result.grid_auto_columns = from->grid_auto_columns;

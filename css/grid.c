@@ -328,6 +328,19 @@ static void area_shape(const char *areas, unsigned *rows, unsigned *columns) {
   }
 }
 
+void css_grid_area_extent(const CssGridTracks *tracks, unsigned *rows, unsigned *columns) {
+  if (tracks && tracks->areas[0]) {
+    unsigned r, c;
+    area_shape(tracks->areas, &r, &c);
+    if (*rows < r) {
+      *rows = r;
+    }
+    if (*columns < c) {
+      *columns = c;
+    }
+  }
+}
+
 /* The cells of one name, as rows and columns from 0. Zero if it names no cell. */
 static int area_box(const char *areas, const char *name, unsigned box[4]) {
   unsigned rows, columns, found = 0;
