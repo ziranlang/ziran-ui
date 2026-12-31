@@ -164,6 +164,10 @@ static ZxValue build_request(ZxRuntime *r, ZxValue document, ZxValue input,
   if (signal.type == ZX_VOID && old) {
     signal = field(r, prior, "signal");
   }
+  ZxValue window = field(r, init, "window");
+  if (window.type != ZX_VOID && window.type != ZX_NULL) {
+    dom_exception(r, "TypeError", "RequestInit.window must be null");
+  }
   put(r, fields, "signal", request_signal(r, signal));
   ZxValue state = live[3] =
       transfer ? copy_body(r, old[REQUEST_BODY]) : fetch_body(r, body, headers);
