@@ -59,7 +59,7 @@ struct Node {
   ZxValue registry, definition, internals, states, form_value, node_classes;
   ZxValue shadow, shadow_host, associated_form, custom_validity, validity_state;
   ZxValue manual_slot, manual_nodes, assigned_nodes, slot_changes;
-  unsigned char indeterminate;
+  unsigned char indeterminate, has_storage_origin;
   unsigned char shadow_clonable, delegates_focus, serializable, manual_slots;
   int shadow_closed, form_associated, custom_connected, custom_disabled, initializing;
   double image_density;

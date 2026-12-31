@@ -29,8 +29,8 @@ static ZxValue window_access(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   char name[64];
   member_name(args[1], name);
   if ((cross_origin_window(r, doc) && (count == 3 || !token_in(cross_members, name))) ||
-      (doc->opaque_origin && token_in("localStorage sessionStorage", name))) {
-    dom_exception(r, "SecurityError", "sandboxed frame has an opaque origin");
+      (!doc->has_storage_origin && token_in("localStorage sessionStorage", name))) {
+    dom_exception(r, "SecurityError", "window origin does not permit access");
   }
   if (!strcmp(name, "closed")) {
     return zx_boolean(doc->closed);
@@ -178,6 +178,14 @@ static ZxValue document_function(ZxRuntime *r, Node *doc) {
 #include "dom_origin.h"
 
 static void create_window(ZxRuntime *r, Node *doc, ZxValue proxy, DocumentLoad *load) {
+  /* Initial blank and srcdoc windows inherit the creator's origin, even when
+   * a base element points at another site. A top-level blank page has none. */
+  if (doc->opaque_origin) {
+    doc->has_storage_origin = 0;
+  } else if (!doc->has_storage_origin && doc->inherited_base.type != ZX_STRING &&
+             doc->address.type == ZX_STRING) {
+    doc->has_storage_origin = origin_from_url(r, doc->address).type == ZX_STRING;
+  }
   doc->load_phase = 1;
   if (!load->received) {
     load->received = monotonic_ms();

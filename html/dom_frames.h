@@ -48,6 +48,7 @@ static Node *blank_document(ZxRuntime *r, Node *owner) {
       parse_html_document(r, zx_utf8(r, "<html><head></head><body></body></html>"));
   doc->address = zx_utf8(r, "about:blank");
   doc->inherited_base = document_base(r, owner);
+  doc->has_storage_origin = owner->has_storage_origin;
   return doc;
 }
 
@@ -65,6 +66,7 @@ static void frame_load(ZxRuntime *r, Node *frame, int notify) {
   if (srcdoc) {
     child = parse_html_document(r, zx_utf8(r, srcdoc));
     child->address = zx_utf8(r, "about:srcdoc");
+    child->has_storage_origin = owner->has_storage_origin;
   } else if (!src || !*src || !strcmp(src, "about:blank")) {
     /* The initial about:blank document inherits the owner's compatibility
      * mode. It has no doctype of its own. */
@@ -89,6 +91,7 @@ static void frame_load(ZxRuntime *r, Node *frame, int notify) {
   } else if (!strncmp(src, "blob:", 5)) {
     ZxValue resource = lookup_blob(r, src);
     child = blob_document(r, resource);
+    child->has_storage_origin = owner->has_storage_origin;
     load.body_size = ((BlobData *)zx_userdata_data(resource, &blob_class))->size;
     child->address = zx_utf8(r, src);
   } else {
@@ -228,6 +231,7 @@ static void picture_document(ZxRuntime *r, Node *node) {
   child->address = url;
   child->frame = node->self;
   child->isolated = child->opaque_origin = !local;
+  child->has_storage_origin = local && owner->has_storage_origin;
   DocumentLoad load = begin_document_load();
   create_window(r, child, zx_void(), &load);
   node->content = child->self;

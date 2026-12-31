@@ -180,14 +180,25 @@ static ZxValue storage_access(ZxRuntime *r, ZxValue fn, const ZxValue *args,
 }
 
 static void init_storage(ZxRuntime *r, Node *doc, ZxValue fields, const char *name) {
-
-  if (doc->opaque_origin) {
+  /* The Storage interface exists even when its window getters must throw. */
+  ZxValue proto = class_prototype(r, fields, "Storage");
+  if (proto.type != ZX_OBJECT) {
+    proto = webidl_interface(r, fields, "Storage");
+    const char *const names[] = {"getItem", "removeItem", "key", "clear", "setItem"};
+    for (int i = 0; i < 5; i++) {
+      om_method(r, proto, names[i], storage_member, zx_utf8(r, names[i]),
+                i == 4 ? 2 : i != 3);
+    }
+    webidl_accessor(r, proto, "length", storage_member, zx_utf8(r, "length"));
+  }
+  if (!doc->has_storage_origin) {
+    put(r, fields, name, zx_void());
     return;
   }
   ZxValue shared = zx_void();
   if (!doc->isolated && doc->frame.type == ZX_USERDATA) {
     Node *owner = tree_root(unwrap(doc->frame));
-    if (!owner->isolated) {
+    if (!owner->isolated && owner->has_storage_origin) {
       ZxValue parent_store = field(r, owner->window, name);
       if (parent_store.type == ZX_USERDATA &&
           parent_store.heap->userdata_class == &web_storage_class) {
@@ -198,16 +209,6 @@ static void init_storage(ZxRuntime *r, Node *doc, ZxValue fields, const char *na
   if (shared.type == ZX_VOID) {
     ZxValue values = zx_object(r, NULL, NULL, 0);
     shared = zx_array(r, &values, 1);
-  }
-  ZxValue proto = class_prototype(r, fields, "Storage");
-  if (proto.type != ZX_OBJECT) {
-    proto = webidl_interface(r, fields, "Storage");
-    const char *const names[] = {"getItem", "removeItem", "key", "clear", "setItem"};
-    for (int i = 0; i < 5; i++) {
-      om_method(r, proto, names[i], storage_member, zx_utf8(r, names[i]),
-                i == 4 ? 2 : i != 3);
-    }
-    webidl_accessor(r, proto, "length", storage_member, zx_utf8(r, "length"));
   }
   ZxValue captures[] = {shared, proto, doc->self, zx_utf8(r, name)};
   ZxValue area = zx_userdata(r, &web_storage_class, NULL,
