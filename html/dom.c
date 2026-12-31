@@ -29,6 +29,7 @@ static void forget_form_names(FormNames *);
 struct Node {
   HtmlNode html;
   FormNames *past_names;
+  ZxValue pip_video, pip_window;
   ZxValue policy, fullscreen, fragment_directive, window_listeners;
   ZxValue mutations, selection;
   ZxValue timeline, animations, css_animation, view_transition, fonts;
@@ -108,6 +109,8 @@ static void trace_node(void *data, void (*mark)(ZxValue)) {
   mark(node->policy);
   mark(node->fragment_directive);
   mark(node->fullscreen);
+  mark(node->pip_video);
+  mark(node->pip_window);
   mark(node->window_listeners);
   mark(node->mutations);
   mark(node->selection);

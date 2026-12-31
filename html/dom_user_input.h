@@ -693,6 +693,16 @@ static void input_moved(ZxRuntime *r, Node *doc) {
   }
 }
 
+static void activate_input(Node *target) {
+  for (Node *doc = node_page(target);; doc = node_page(unwrap(doc->frame))) {
+    doc->transient_activation = doc->sticky_activation = 1;
+    if (doc->frame.type != ZX_USERDATA) {
+      break;
+    }
+  }
+  user_input.activation = monotonic_ms() + ACTIVATION_MS;
+}
+
 static void input_pressed(ZxRuntime *r, Node *top) {
   Hit hit = hit_test(r, top, user_input.x, user_input.y);
   user_input.buttons = 1;
@@ -703,13 +713,7 @@ static void input_pressed(ZxRuntime *r, Node *top) {
   if (!hit.node) {
     return;
   }
-  for (Node *doc = node_page(hit.node);; doc = node_page(unwrap(doc->frame))) {
-    doc->transient_activation = doc->sticky_activation = 1;
-    if (doc->frame.type != ZX_USERDATA) {
-      break;
-    }
-  }
-  user_input.activation = monotonic_ms() + ACTIVATION_MS;
+  activate_input(hit.node);
   if (!mouse_pair(r, "down", hit, NULL)) {
     return;
   }
@@ -763,6 +767,9 @@ static void input_key(ZxRuntime *r, Node *doc, const char *name) {
     target = target ? target : page_body(doc);
     if (!target) {
       return;
+    }
+    if (!i && strcmp(name, "Escape")) {
+      activate_input(target);
     }
     ZxValue event = new_event(r, "KeyboardEvent", types[i]);
     set_part(r, event, "bubbles", zx_boolean(1));

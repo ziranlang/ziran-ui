@@ -118,8 +118,19 @@ static ZxValue feature_policy(ZxRuntime *r, Node *doc) {
   return doc->policy;
 }
 
-/* This host has no secondary presentation surface. Validate the document
- * and video before reporting the missing host capability. */
+static ZxValue picture_window(ZxRuntime *, Node *, Node *);
+
+static void picture_transition(ZxRuntime *r, Node *doc, int entering) {
+  ZxValue event =
+      new_event(r, "PictureInPictureEvent",
+                entering ? "enterpictureinpicture" : "leavepictureinpicture");
+  set_part(r, event, "pictureInPictureWindow", doc->pip_window);
+  queue_event(r, doc->pip_video, event);
+  if (!entering) {
+    doc->pip_video = doc->pip_window = zx_void();
+  }
+}
+
 static ZxValue picture_in_picture_action(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                                          size_t count) {
   (void)args;
@@ -127,6 +138,10 @@ static ZxValue picture_in_picture_action(ZxRuntime *r, ZxValue fn, const ZxValue
   Node *node = unwrap(fn.heap->items[0]);
   ZxValue promise = zx_promise_new(r);
   if (node->html.type == HTML_DOCUMENT) {
+    if (node->pip_video.type == ZX_USERDATA) {
+      picture_transition(r, node, 0);
+      return zx_promise_resolve(r, promise, zx_void());
+    }
     return zx_promise_reject(
         r, promise,
         dom_error(r, "InvalidStateError", "No video is in picture-in-picture mode"));
@@ -143,15 +158,29 @@ static ZxValue picture_in_picture_action(ZxRuntime *r, ZxValue fn, const ZxValue
         dom_error(r, "SecurityError", "Picture-in-picture is disallowed by policy"));
   }
   if (node->media.type == ZX_VOID || field(r, node->media, "readyState").number == 0 ||
+      video_read(r, node, "videoWidth").number <= 0 ||
       attribute(node, "disablepictureinpicture")) {
     return zx_promise_reject(
         r, promise,
         dom_error(r, "InvalidStateError",
                   "The video cannot enter picture-in-picture mode"));
   }
-  return zx_promise_reject(
-      r, promise,
-      dom_error(r, "NotSupportedError", "No picture-in-picture surface is available"));
+  if (zx_same_value(doc->pip_video, node->self)) {
+    return zx_promise_resolve(r, promise, doc->pip_window);
+  }
+  if (doc->pip_video.type == ZX_USERDATA) {
+    picture_transition(r, doc, 0);
+  } else if (!doc->transient_activation) {
+    return zx_promise_reject(
+        r, promise,
+        dom_error(r, "NotAllowedError", "Picture-in-picture requires user activation"));
+  } else {
+    doc->transient_activation = 0;
+  }
+  doc->pip_video = node->self;
+  doc->pip_window = picture_window(r, doc, node);
+  picture_transition(r, doc, 1);
+  return zx_promise_resolve(r, promise, doc->pip_window);
 }
 
 static ZxValue pointer_lock_error(ZxRuntime *r, ZxValue fn, const ZxValue *args,

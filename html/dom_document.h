@@ -205,14 +205,17 @@ static ZxValue read_document(ZxRuntime *r, Node *node, const char *name) {
         body.type == ZX_NULL ? NULL : attribute(unwrap(body), document_color(name));
     return zx_utf8(r, text ? text : "");
   }
-  if (token_in("xmlEncoding xmlVersion rootElement pointerLockElement "
-               "pictureInPictureElement",
-               name)) {
+  if (!strcmp(name, "pictureInPictureElement")) {
+    return node->pip_video.type == ZX_USERDATA ? node->pip_video : zx_null();
+  }
+  if (!strcmp(name, "pictureInPictureEnabled")) {
+    return policy_enabled(r, node, "picture-in-picture", NULL) ? zx_boolean(1)
+                                                               : zx_boolean(0);
+  }
+  if (token_in("xmlEncoding xmlVersion rootElement pointerLockElement", name)) {
     return !strcmp(name, "xmlVersion") && node->xml ? zx_utf8(r, "1.0") : zx_null();
   }
-  if (token_in("xmlStandalone wasDiscarded prerendering fullscreen "
-               "pictureInPictureEnabled",
-               name)) {
+  if (token_in("xmlStandalone wasDiscarded prerendering fullscreen", name)) {
     return zx_boolean(0);
   }
   return zx_void();

@@ -1,12 +1,12 @@
 /* Display metrics belong to the document that created the interface, even
  * when a getter is borrowed from another frame. Screen dimensions follow the
  * outer page, while VisualViewport uses the individual frame's CSS viewport. */
-enum { DISPLAY_BAR, DISPLAY_SCREEN, DISPLAY_ORIENTATION, DISPLAY_VIEW };
+enum { DISPLAY_BAR, DISPLAY_SCREEN, DISPLAY_ORIENTATION, DISPLAY_VIEW, DISPLAY_PIP };
 
 enum { DISPLAY_KIND, DISPLAY_DOCUMENT, DISPLAY_CHILD, DISPLAY_HANDLER, DISPLAY_SCROLL };
 
 static const char *const display_types[] = {"BarProp", "Screen", "ScreenOrientation",
-                                            "VisualViewport"};
+                                            "VisualViewport", "PictureInPictureWindow"};
 
 typedef struct {
   int kind;
@@ -25,7 +25,8 @@ static const DisplayMember display_members[] = {
     {DISPLAY_VIEW, "scale"},         {DISPLAY_VIEW, "offsetLeft"},
     {DISPLAY_VIEW, "offsetTop"},     {DISPLAY_VIEW, "pageLeft"},
     {DISPLAY_VIEW, "pageTop"},       {DISPLAY_VIEW, "onresize"},
-    {DISPLAY_VIEW, "onscroll"}};
+    {DISPLAY_VIEW, "onscroll"},      {DISPLAY_PIP, "width"},
+    {DISPLAY_PIP, "height"},         {DISPLAY_PIP, "onresize"}};
 
 static Node *display_root(Node *doc) {
   while (doc->frame.type == ZX_USERDATA) {
@@ -95,6 +96,13 @@ static ZxValue display_read(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     }
     return s[slot];
   }
+  if (member.kind == DISPLAY_PIP) {
+    Node *video = unwrap(s[DISPLAY_CHILD]);
+    if (!zx_same_value(doc->pip_window, target)) {
+      return zx_number(0);
+    }
+    return video_read(r, video, !strcmp(name, "width") ? "videoWidth" : "videoHeight");
+  }
   if (member.kind == DISPLAY_BAR) {
     // HTML exposes the top-level popup flag, independent of physical chrome.
     return zx_boolean(!display_root(doc)->is_popup);
@@ -143,6 +151,12 @@ static ZxValue display_object(ZxRuntime *r, Node *doc, ZxValue proto, int kind,
   return with_state(r, display_types[kind], registry, proto);
 }
 
+static ZxValue picture_window(ZxRuntime *r, Node *doc, Node *video) {
+  ZxValue fields = doc->window.heap->items[0].heap->items[1];
+  return display_object(r, doc, class_prototype(r, fields, display_types[DISPLAY_PIP]),
+                        DISPLAY_PIP, video->self);
+}
+
 // The obsolete search-provider operations are specified to do nothing.
 static ZxValue external_search(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                                size_t count) {
@@ -183,7 +197,7 @@ static void display_globals(ZxRuntime *r, Node *doc, ZxValue fields) {
   }
   put(r, fields, "external",
       webidl_instance(r, HOST_EXTERNAL_KEY, "External", doc->self, external));
-  ZxValue protos[4];
+  ZxValue protos[sizeof display_types / sizeof *display_types];
   for (size_t i = 0; i < sizeof display_types / sizeof *display_types; i++) {
     protos[i] = webidl_interface(r, fields, display_types[i]);
   }

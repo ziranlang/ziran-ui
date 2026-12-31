@@ -505,8 +505,12 @@ static int is_event_part(ZxRuntime *r, ZxValue value, const char *name) {
   if (!strcmp(name, "EventTarget")) {
     return hidden_state(r, value).type == ZX_OBJECT;
   }
+  if (!strcmp(name, "PictureInPictureWindow")) {
+    return zx_same_value(zx_call(r, zx_builtin(r, ZX_BUILTIN_STATE_NAME), &value, 1),
+                         zx_utf8(r, name));
+  }
   return !token_in("Window HTMLElement MessagePort Storage Gamepad "
-                   "SpeechRecognitionResultList PictureInPictureWindow",
+                   "SpeechRecognitionResultList",
                    name);
 }
 
