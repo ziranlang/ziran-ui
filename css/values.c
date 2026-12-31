@@ -4326,7 +4326,16 @@ static int apply_prop(const char *prop, const char *value, Style *style,
   } else if (strcasecmp(p, "color") == 0) {
     u32 c;
     unsigned alpha;
-    if (!css_color(v, NULL, parent, &c, &alpha)) {
+    /* currentColor in color is the parent's, but light-dark() follows the element's
+     * own color scheme. */
+    const Style *context = parent;
+    Style scheme;
+    if (style->color_scheme != (parent ? parent->color_scheme : 0)) {
+      scheme = parent ? *parent : (Style){0};
+      scheme.color_scheme = style->color_scheme;
+      context = &scheme;
+    }
+    if (!css_color(v, NULL, context, &c, &alpha)) {
       goto bad;
     }
     style->color = style_background_color(c, alpha);
