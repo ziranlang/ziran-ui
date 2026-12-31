@@ -151,6 +151,9 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   if (!strcmp(action, "class")) { /* A language class of the page's own window. */
     return zx_get(r, page->window.heap->items[0].heap->items[1], args[1]);
   }
+  if (!strcmp(action, "secure context")) {
+    return zx_boolean(secure_context());
+  }
   if (!strcmp(action, "policy")) {
     char feature[64];
     member_name(args[1], feature);

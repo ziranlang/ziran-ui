@@ -253,6 +253,25 @@ function keyAccess(keys, { audio, video }) {
     },
     String
   );
+  // Convert the entire dictionary before checking the calling document's
+  // permissions. A secure frame can still be denied by its container.
+  const prefix = "Failed to execute 'decodingInfo' on 'MediaCapabilities': ";
+  if (!host("policy", "encrypted-media")) {
+    wrong(
+      "SecurityError",
+      prefix +
+        "decodingInfo(): Creating MediaKeySystemAccess is disabled by feature policy."
+    );
+  }
+  if (!host("secure context")) {
+    wrong(
+      "SecurityError",
+      prefix + "Encrypted Media decoding info can only be queried in a secure context."
+    );
+  }
+  if (!system) {
+    refuse(prefix + "The key system String is not valid.");
+  }
   const found = system === clear.system && clear.match(wanted);
   return found ? clear.access(found) : null;
 }
