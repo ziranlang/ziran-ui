@@ -180,7 +180,7 @@ const readers = {
     if (scalabilityMode !== undefined && type !== "webrtc") {
       refuse("The scalabilityMode is only for webrtc.");
     }
-    return checked;
+    return { contentType: checked, hdrMetadataType };
   }
 };
 
@@ -203,19 +203,22 @@ function capability(configuration, method, types, sort) {
       text("The configuration dictionary has neither |video| nor |audio| specified.")
     );
   }
-  const wanted = [
-    audio !== undefined && readers.audio(audio),
-    video !== undefined && readers.video(video, type)
-  ].filter(Boolean);
+  const audioType = audio !== undefined && readers.audio(audio);
+  const picture = video === undefined ? undefined : readers.video(video, type);
+  const wanted = [audioType, picture?.contentType].filter(Boolean);
   const player = document.createElement("video");
-  const supported = wanted.every((name) =>
-    type === "webrtc"
-      ? LIVE.test(name)
-      : /codecs\s*=\s*("[^",]*"|[^",]*)\s*$/i.test(name) &&
-        (type === "file"
-          ? player.canPlayType(name) === "probably"
-          : MediaSource.isTypeSupported(name))
-  );
+  // File and Media Source playback do not process HDR metadata. WebRTC
+  // negotiates a codec independently of playback metadata.
+  const supported =
+    (type === "webrtc" || picture?.hdrMetadataType === undefined) &&
+    wanted.every((name) =>
+      type === "webrtc"
+        ? LIVE.test(name)
+        : /codecs\s*=\s*("[^",]*"|[^",]*)\s*$/i.test(name) &&
+          (type === "file"
+            ? player.canPlayType(name) === "probably"
+            : MediaSource.isTypeSupported(name))
+    );
   return {
     powerEfficient: supported && video === undefined && type !== "webrtc",
     smooth: supported,
@@ -224,7 +227,7 @@ function capability(configuration, method, types, sort) {
 }
 
 /** The access that the configuration KEYS of a key system gives, or null. */
-function keyAccess(keys, { audio, video }) {
+function keyAccess(keys, { audio, video }, supported) {
   const given = dictionary(keys, "keySystemConfiguration");
   const { distinctiveIdentifier, initDataType, keySystem, persistentState } = given;
   const { sessionTypes } = given;
@@ -272,7 +275,7 @@ function keyAccess(keys, { audio, video }) {
   if (!system) {
     refuse(prefix + "The key system String is not valid.");
   }
-  const found = system === clear.system && clear.match(wanted);
+  const found = supported && system === clear.system && clear.match(wanted);
   return found ? clear.access(found) : null;
 }
 
@@ -295,7 +298,7 @@ class MediaCapabilities {
         if (type === "webrtc") {
           refuse("The keySystemConfiguration object cannot be set for webrtc.");
         }
-        keySystemAccess = keyAccess(keys, configuration);
+        keySystemAccess = keyAccess(keys, configuration, result.supported);
         if (!keySystemAccess) {
           result.supported = result.smooth = result.powerEfficient = false;
         }
