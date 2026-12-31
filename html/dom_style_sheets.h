@@ -709,6 +709,9 @@ static char *imported_css(ZxRuntime *r, ZxValue sheet, Node *root) {
     text_put(&out, open == 2 ? "}}\n" : open ? "}\n" : "\n");
     free(css);
   }
+  if (out.bytes) {
+    rendered_byte(&out, 0);
+  }
   return out.bytes;
 }
 
