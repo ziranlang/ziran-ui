@@ -192,7 +192,8 @@ static CssGridTracks *lists;
 const CssGridTracks *css_grid_intern(const char *text,
                                      const CssNumericContext *context) {
   for (CssGridTracks *list = lists; list; list = list->next) {
-    if (!strcmp(list->text, text) && list->context.em == context->em &&
+    if (!strcmp(list->text, text) && !list->areas[0] &&
+        list->context.em == context->em &&
         list->context.rem == context->rem &&
         list->context.viewport_width == context->viewport_width &&
         list->context.viewport_height == context->viewport_height) {
@@ -208,9 +209,216 @@ const CssGridTracks *css_grid_intern(const char *text,
     return NULL;
   }
   *entry = parsed;
+  entry->areas[0] = 0;
   entry->next = lists;
   lists = entry;
   return entry;
+}
+
+const CssGridTracks *css_grid_with_areas(const CssGridTracks *tracks, const char *areas,
+                                         const CssNumericContext *context) {
+  const char *text = tracks ? tracks->text : "none";
+  const CssNumericContext *at = tracks ? &tracks->context : context;
+  if (!areas || !areas[0]) {
+    return css_grid_intern(text, at);
+  }
+  if (strlen(areas) >= sizeof lists->areas) {
+    return NULL;
+  }
+  for (CssGridTracks *list = lists; list; list = list->next) {
+    if (!strcmp(list->text, text) && !strcmp(list->areas, areas) &&
+        list->context.em == at->em && list->context.rem == at->rem &&
+        list->context.viewport_width == at->viewport_width &&
+        list->context.viewport_height == at->viewport_height) {
+      return list;
+    }
+  }
+  const CssGridTracks *plain = css_grid_intern(text, at);
+  CssGridTracks *entry = plain ? malloc(sizeof *entry) : NULL;
+  if (!entry) {
+    return NULL;
+  }
+  *entry = *plain;
+  strcpy(entry->areas, areas);
+  entry->next = lists;
+  lists = entry;
+  return entry;
+}
+
+static int area_name_char(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+         c == '-' || c == '_' || (unsigned char)c >= 0x80;
+}
+
+/* One row string: names and runs of dots, separated by white space. */
+static int area_row(const char *row, char *out, size_t size, unsigned *columns) {
+  size_t used = strlen(out);
+  unsigned count = 0;
+  for (const char *c = row; *c;) {
+    if (*c == ' ' || *c == '\t' || *c == '\n' || *c == '\r' || *c == '\f') {
+      c++;
+      continue;
+    }
+    const char *begin = c;
+    if (*c == '.') {
+      while (*c == '.') {
+        c++;
+      }
+    } else if (area_name_char(*c)) {
+      while (area_name_char(*c)) {
+        c++;
+      }
+    } else {
+      return 0;
+    }
+    size_t n = *begin == '.' ? 1 : (size_t)(c - begin);
+    if (used + n + 2 >= size || count == CSS_GRID_TRACKS) {
+      return 0;
+    }
+    if (count) {
+      out[used++] = ' ';
+    }
+    memcpy(out + used, begin, n);
+    used += n;
+    out[used] = 0;
+    count++;
+  }
+  *columns = count;
+  return count > 0;
+}
+
+/* The cell at a row and column of the normalized form, copied into name. */
+static int area_cell(const char *areas, unsigned row, unsigned column, char *name,
+                     size_t size) {
+  const char *c = areas;
+  for (unsigned r = 0; r < row; r++) {
+    c = strchr(c, '/');
+    if (!c) {
+      return 0;
+    }
+    c++;
+  }
+  for (unsigned k = 0; k < column; k++) {
+    while (*c && *c != ' ' && *c != '/') {
+      c++;
+    }
+    if (*c != ' ') {
+      return 0;
+    }
+    c++;
+  }
+  size_t n = 0;
+  while (c[n] && c[n] != ' ' && c[n] != '/') {
+    n++;
+  }
+  if (!n || n >= size) {
+    return 0;
+  }
+  memcpy(name, c, n);
+  name[n] = 0;
+  return 1;
+}
+
+static void area_shape(const char *areas, unsigned *rows, unsigned *columns) {
+  *rows = 1;
+  *columns = 1;
+  for (const char *c = areas; *c; c++) {
+    *rows += *c == '/';
+    *columns += *rows == 1 && *c == ' ';
+  }
+}
+
+/* The cells of one name, as rows and columns from 0. Zero if it names no cell. */
+static int area_box(const char *areas, const char *name, unsigned box[4]) {
+  unsigned rows, columns, found = 0;
+  area_shape(areas, &rows, &columns);
+  for (unsigned r = 0; r < rows; r++) {
+    for (unsigned k = 0; k < columns; k++) {
+      char cell[256];
+      if (!area_cell(areas, r, k, cell, sizeof cell) || strcmp(cell, name)) {
+        continue;
+      }
+      if (!found++) {
+        box[0] = box[2] = r;
+        box[1] = box[3] = k;
+      }
+      box[0] = r < box[0] ? r : box[0];
+      box[1] = k < box[1] ? k : box[1];
+      box[2] = r > box[2] ? r : box[2];
+      box[3] = k > box[3] ? k : box[3];
+    }
+  }
+  return found ? (int)found : 0;
+}
+
+int css_grid_areas_read(const char *text, char *out, size_t size) {
+  const char *cursor = text;
+  unsigned rows = 0, columns = 0;
+  char result[256] = "";
+  for (;;) {
+    CssLexeme token;
+    css_token_next(&cursor, &token);
+    if (token.kind == CSS_TOKEN_WHITESPACE) {
+      continue;
+    }
+    if (!token.kind) {
+      break;
+    }
+    if (token.kind != CSS_TOKEN_STRING || token.truncated || rows == CSS_GRID_TRACKS) {
+      return 0;
+    }
+    size_t used = strlen(result);
+    if (rows) {
+      if (used + 2 >= sizeof result) {
+        return 0;
+      }
+      result[used++] = '/';
+      result[used] = 0;
+    }
+    unsigned count;
+    if (!area_row(token.text, result, sizeof result, &count) ||
+        (rows && count != columns)) {
+      return 0;
+    }
+    columns = count;
+    rows++;
+  }
+  if (!rows || strlen(result) >= size) {
+    return 0;
+  }
+  /* Every name must fill a rectangle. */
+  for (unsigned r = 0; r < rows; r++) {
+    for (unsigned k = 0; k < columns; k++) {
+      char cell[256];
+      unsigned box[4];
+      if (!area_cell(result, r, k, cell, sizeof cell)) {
+        return 0;
+      }
+      if (cell[0] == '.') {
+        continue;
+      }
+      int found = area_box(result, cell, box);
+      if ((unsigned)found != (box[2] - box[0] + 1) * (box[3] - box[1] + 1)) {
+        return 0;
+      }
+    }
+  }
+  strcpy(out, result);
+  return 1;
+}
+
+int css_grid_area_lines(const CssGridTracks *tracks, const char *name, int axis,
+                        short line[2]) {
+  if (!tracks || !tracks->areas[0] || !name[0] || name[0] == '.') {
+    return 0;
+  }
+  unsigned box[4];
+  if (!area_box(tracks->areas, name, box)) {
+    return 0;
+  }
+  line[0] = (short)(box[axis ? 1 : 0] + 1);
+  line[1] = (short)(box[axis ? 3 : 2] + 2);
+  return 1;
 }
 
 void css_grid_reset(void) {

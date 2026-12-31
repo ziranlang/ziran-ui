@@ -40,6 +40,46 @@ static int split(const char *text, char parts[4][512], unsigned capacity) {
   return count;
 }
 
+/* A grid line given as a name: one identifier other than auto and span. */
+static int line_name(const char *text, char *out) {
+  const char *cursor = text;
+  CssLexeme token, end;
+  do {
+    css_token_next(&cursor, &token);
+  } while (token.kind == CSS_TOKEN_WHITESPACE);
+  do {
+    css_token_next(&cursor, &end);
+  } while (end.kind == CSS_TOKEN_WHITESPACE);
+  if (token.kind != CSS_TOKEN_IDENT || token.truncated || end.kind ||
+      !strcasecmp(token.text, "auto") || !strcasecmp(token.text, "span")) {
+    return 0;
+  }
+  strcpy(out, token.text);
+  return 1;
+}
+
+/* A named line of the container's template areas: "name" or "name-start" at a start
+ * position, "name" or "name-end" at an end position. Unknown names are auto. */
+static short named_line(const Style *parent, const char *name, int axis, int end) {
+  short lines[2];
+  const CssGridTracks *rows = parent ? parent->grid_rows : NULL;
+  if (css_grid_area_lines(rows, name, axis, lines)) {
+    return lines[end];
+  }
+  size_t n = strlen(name);
+  const char *suffix = end ? "-end" : "-start";
+  size_t k = strlen(suffix);
+  char base[512];
+  if (n > k && !strcmp(name + n - k, suffix)) {
+    memcpy(base, name, n - k);
+    base[n - k] = 0;
+    if (css_grid_area_lines(rows, base, axis, lines)) {
+      return lines[end];
+    }
+  }
+  return 0;
+}
+
 static int alignment(const char *text, unsigned char *out) {
   const char *cursor = text;
   CssLexeme token, end;
@@ -230,6 +270,7 @@ int css_grid_declaration(const char *property, const char *value, Style *style,
   int column = !strcasecmp(property, "grid-column"),
       row = !strcasecmp(property, "grid-row");
   int area = !strcasecmp(property, "grid-area");
+  int areas = !strcasecmp(property, "grid-template-areas");
   int cs = !strcasecmp(property, "grid-column-start"),
       ce = !strcasecmp(property, "grid-column-end");
   int rs = !strcasecmp(property, "grid-row-start"),
@@ -240,7 +281,7 @@ int css_grid_declaration(const char *property, const char *value, Style *style,
       place_self = !strcasecmp(property, "place-self");
   if (!(columns || rows || auto_columns || auto_rows || template || grid || flow ||
         column || row || area || cs || ce || rs || re || items || self || place_items ||
-        place_self)) {
+        place_self || areas)) {
     return 0;
   }
   Style result = *style, initial = {0};
@@ -253,6 +294,11 @@ int css_grid_declaration(const char *property, const char *value, Style *style,
     }
     if (rows || template || grid) {
       result.grid_rows = from->grid_rows;
+    }
+    if (areas && !dry_run) {
+      result.grid_rows =
+          css_grid_with_areas(style->grid_rows, from->grid_rows ? from->grid_rows->areas : NULL,
+                              context);
     }
     if (auto_columns || grid) {
       result.grid_auto_columns = from->grid_auto_columns;
@@ -324,6 +370,19 @@ int css_grid_declaration(const char *property, const char *value, Style *style,
       result.align_self = vertical;
       result.justify_self = j;
     }
+  } else if (areas) {
+    char normal[256] = "";
+    if (strcasecmp(value, "none") && !css_grid_areas_read(value, normal, sizeof normal)) {
+      return -1;
+    }
+    if (dry_run) {
+      return 1;
+    }
+    const CssGridTracks *tracks = css_grid_with_areas(result.grid_rows, normal, context);
+    if (!tracks) {
+      return -1;
+    }
+    result.grid_rows = tracks;
   } else if (columns || rows || auto_columns || auto_rows || template || grid) {
     char values[4][512];
     int count = split(value, values, 2);
@@ -372,7 +431,14 @@ int css_grid_declaration(const char *property, const char *value, Style *style,
     } else if (columns) {
       result.grid_columns = tracks[0];
     } else if (rows) {
-      result.grid_rows = tracks[0];
+      /* The template areas stay when only the row sizes change. */
+      result.grid_rows =
+          style->grid_rows && style->grid_rows->areas[0]
+              ? css_grid_with_areas(tracks[0], style->grid_rows->areas, context)
+              : tracks[0];
+      if (!result.grid_rows) {
+        return -1;
+      }
     } else if (auto_columns) {
       result.grid_auto_columns = tracks[0];
     } else {
@@ -436,10 +502,38 @@ int css_grid_declaration(const char *property, const char *value, Style *style,
       return -1;
     }
     short lines[4] = {0};
+    char names[4][512] = {{0}};
     for (int i = 0; i < count; i++) {
-      if (!css_grid_line(values[i], &lines[i])) {
+      if (!css_grid_line(values[i], &lines[i]) && !line_name(values[i], names[i])) {
         return -1;
       }
+    }
+    if (dry_run) {
+      return 1;
+    }
+    /* An omitted end, or column of grid-area, repeats a name given before it. */
+    if (area) {
+      if (count < 2 && names[0][0]) {
+        strcpy(names[1], names[0]);
+      }
+      if (count < 3 && names[0][0]) {
+        strcpy(names[2], names[0]);
+      }
+      if (count < 4 && names[1][0]) {
+        strcpy(names[3], names[1]);
+      }
+    } else if ((column || row) && count < 2 && names[0][0]) {
+      strcpy(names[1], names[0]);
+    }
+    for (int i = 0; i < 4; i++) {
+      if (!names[i][0]) {
+        continue;
+      }
+      /* Positions: grid-area row start, column start, row end, column end;
+       * grid-row and grid-column start, end; the longhands one line. */
+      int axis = area ? i % 2 : (column || cs || ce) ? 1 : 0;
+      int end = area ? i >= 2 : (column || row) ? i == 1 : (ce || re);
+      lines[i] = named_line(parent, names[i], axis, end);
     }
     if (area) {
       result.grid_row[0] = lines[0];
