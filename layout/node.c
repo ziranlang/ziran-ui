@@ -1907,6 +1907,12 @@ void layout_stick(Bundle *b, int container, int top, LayoutMark end) {
       continue;
     }
     n->stuck = dy;
+#ifdef APP_SCROLLED
+    /* The capture snaps a stuck paint to the grid of the box, not of the contents. */
+    for (int k = range.from.paint; k < range.to.paint; k++) {
+      b->scene.paint[k].stuck = 1;
+    }
+#endif
     layout_scene_shift(b, range.from, range.to, 0, dy);
     layout_shift_nodes(b, range.index, 0, dy);
     if (range.to.paint > end.paint || range.to.button > end.button) {
