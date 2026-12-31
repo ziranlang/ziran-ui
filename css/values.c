@@ -686,8 +686,8 @@ static int individual_parse(Style *style, const char *p, const char *v) {
   }
   float *out = style->individual;
   if (bit == INDIVIDUAL_ROTATE) {
-    if (count != 1 || (unit[0] != TRANSFORM_ANGLE &&
-                       (unit[0] != TRANSFORM_NUMBER || arg[0] != 0))) {
+    if (count != 1 ||
+        (unit[0] != TRANSFORM_ANGLE && (unit[0] != TRANSFORM_NUMBER || arg[0] != 0))) {
       return 0;
     }
     out[2] = (float)arg[0];
@@ -1919,7 +1919,9 @@ static int inherit_property(const char *p, Style *style, const Style *parent) {
     const int bit = !strcasecmp(p, "translate") ? INDIVIDUAL_TRANSLATE
                     : !strcasecmp(p, "rotate")  ? INDIVIDUAL_ROTATE
                                                 : INDIVIDUAL_SCALE;
-    const int first = bit == INDIVIDUAL_TRANSLATE ? 0 : bit == INDIVIDUAL_ROTATE ? 2 : 3;
+    const int first = bit == INDIVIDUAL_TRANSLATE ? 0
+                      : bit == INDIVIDUAL_ROTATE  ? 2
+                                                  : 3;
     style->individual_set =
         (unsigned char)((style->individual_set & ~bit) | (from->individual_set & bit));
     memcpy(style->individual + first, from->individual + first,
@@ -2125,11 +2127,10 @@ static int reset_property(const char *p, const char *v, Style *style,
   }
   if (!strcasecmp(p, "translate") || !strcasecmp(p, "rotate") ||
       !strcasecmp(p, "scale")) {
-    style->individual_set &= (unsigned char)~(!strcasecmp(p, "translate")
-                                                  ? INDIVIDUAL_TRANSLATE
-                                              : !strcasecmp(p, "rotate")
-                                                  ? INDIVIDUAL_ROTATE
-                                                  : INDIVIDUAL_SCALE);
+    style->individual_set &=
+        (unsigned char)~(!strcasecmp(p, "translate") ? INDIVIDUAL_TRANSLATE
+                         : !strcasecmp(p, "rotate")  ? INDIVIDUAL_ROTATE
+                                                     : INDIVIDUAL_SCALE);
     return 1;
   }
   if (!strcasecmp(p, "transform-box")) {
