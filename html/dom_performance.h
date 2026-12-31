@@ -215,6 +215,7 @@ static ZxValue timing_query(ZxRuntime *r, ZxValue fn, const ZxValue *args,
       }
     }
     result.heap->length = kept;
+    return timing_entries(r, fn.heap->items[2], result);
   }
   return result;
 }
@@ -333,8 +334,8 @@ static void performance_globals(ZxRuntime *r, Node *doc, ZxValue fields,
   const char *queries[] = {"getEntries", "getEntriesByType", "getEntriesByName",
                            "clearMarks", "clearMeasures",    "clearResourceTimings"};
   for (size_t i = 0; i < sizeof queries / sizeof *queries; i++) {
-    ZxValue pair[] = {timeline, zx_utf8(r, queries[i])};
-    put(r, performance, queries[i], zx_native_closure(r, timing_query, pair, 2));
+    ZxValue query[] = {timeline, zx_utf8(r, queries[i]), doc->self};
+    put(r, performance, queries[i], zx_native_closure(r, timing_query, query, 3));
   }
   put(r, performance, "setResourceTimingBufferSize",
       zx_native_closure(r, resource_room, &doc->self, 1));

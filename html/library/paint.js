@@ -109,34 +109,23 @@ function look() {
   if (!contentful) {
     contentful = true;
     for (const name of ["first-paint", "first-contentful-paint"]) {
-      host(
-        "timing",
-        make(PerformancePaintTiming, {
-          kind: "paint",
-          name,
-          entryType: "paint",
-          ...times
-        })
-      );
+      host("timing", { kind: "paint", name, entryType: "paint", ...times });
     }
   }
   const picture = found.localName === "img";
   const url = picture ? found.currentSrc || found.src : "";
-  host(
-    "timing",
-    make(LargestContentfulPaint, {
-      kind: "largest",
-      name: "",
-      entryType: "largest-contentful-paint",
-      ...times,
-      size: largest,
-      renderTime: now,
-      loadTime: picture ? now : 0,
-      id: found.id,
-      url: url.startsWith("data:") ? url.slice(0, 100) : url,
-      element: found
-    })
-  );
+  host("timing", {
+    kind: "largest",
+    name: "",
+    entryType: "largest-contentful-paint",
+    ...times,
+    size: largest,
+    renderTime: now,
+    loadTime: picture ? now : 0,
+    id: found.id,
+    url: url.startsWith("data:") ? url.slice(0, 100) : url,
+    element: found
+  });
 }
 
 function wait() {
@@ -173,6 +162,17 @@ return web({
   PerformanceEventTiming,
   PerformancePaintTiming,
   _timeInput: timeInput,
+  // The first reader creates the wrapper in its realm. Later observers and
+  // performance.getEntriesByType share that same object on the timeline.
+  _paintEntry(record) {
+    if (Object.hasOwn(record, "self")) {
+      return record.self;
+    }
+    return make(
+      record.kind === "paint" ? PerformancePaintTiming : LargestContentfulPaint,
+      record
+    );
+  },
   _watchPaint() {
     if (!watched) {
       watched = true;
