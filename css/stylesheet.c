@@ -2660,16 +2660,27 @@ void css_compute(const CssNode *node, Style *style) {
       (!strcmp(node->tag, "img") || !strcmp(node->tag, "svg"))) {
     image_hints(node, style);
   }
+  /* Writing mode, direction and color-scheme of every rule first: light-dark() in
+   * color reads the color scheme that wins the cascade. */
   for (int important = 0; important <= 1; important++) {
     for (int i = 0; i < count; i++) {
       const Rule *rule = matched_rule(matches, i, important);
       if (!important || rule->has_important) {
         css_writing_declarations(rule->decls, style, parent, important);
-        css_color_declarations(rule->decls, style, parent, important);
       }
     }
     if (inline_style) {
       css_writing_declarations(inline_style, style, parent, important);
+    }
+  }
+  for (int important = 0; important <= 1; important++) {
+    for (int i = 0; i < count; i++) {
+      const Rule *rule = matched_rule(matches, i, important);
+      if (!important || rule->has_important) {
+        css_color_declarations(rule->decls, style, parent, important);
+      }
+    }
+    if (inline_style) {
       css_color_declarations(inline_style, style, parent, important);
     }
   }
@@ -2761,6 +2772,8 @@ void css_apply_inline(const char *text, Style *style) {
                 y = style->overflow_y;
   for (int important = 0; important <= 1; important++) {
     css_writing_declarations(decls, style, NULL, important);
+  }
+  for (int important = 0; important <= 1; important++) {
     css_color_declarations(decls, style, NULL, important);
   }
   for (int important = 0; important <= 1; important++) {

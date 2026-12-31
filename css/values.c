@@ -5416,7 +5416,8 @@ void css_writing_declarations(const CssProperty *text, Style *style,
     if (declaration->important != important ||
         (strcasecmp(declaration->name, "all") &&
          strcasecmp(declaration->name, "writing-mode") &&
-         strcasecmp(declaration->name, "direction"))) {
+         strcasecmp(declaration->name, "direction") &&
+         strcasecmp(declaration->name, "color-scheme"))) {
       continue;
     }
     char value[512];
@@ -5427,6 +5428,13 @@ void css_writing_declarations(const CssProperty *text, Style *style,
       if (wide_keyword(trim(value))) {
         style->writing_mode =
             parent && strcasecmp(trim(value), "initial") ? parent->writing_mode : 0;
+      }
+    } else if (!strcasecmp(declaration->name, "color-scheme")) {
+      /* Early, for light-dark() in any declaration of the element. */
+      Style before = *style;
+      if (!apply_prop(declaration->name, declaration->value, style, parent,
+                      "color-scheme", NULL)) {
+        *style = before;
       }
     } else {
       css_writing_value(declaration->name, trim(value), parent, style);
