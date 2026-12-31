@@ -60,35 +60,16 @@ static int webidl_object(ZxValue value) {
          (value.type == ZX_USERDATA && !webidl_symbol_or_bigint(value));
 }
 
-/* Number() accepts BigInt. Web IDL excludes it after conversion, including
- * when a user-defined hook returns it. Invoke each conversion hook once. */
+static Node *active_page(ZxRuntime *);
+static ZxValue library_value(ZxRuntime *, Node *, const char *);
+
+/* Let the page's JavaScript adapter run conversion hooks once. Web IDL and
+ * WebAssembly apply different range and BigInt rules to the result. */
 static ZxValue number_primitive(ZxRuntime *r, ZxValue value) {
   if (!webidl_object(value)) {
     return value;
   }
-  ZxValue method = zx_get(r, value, well_known(r, "toPrimitive"));
-  if (method.type != ZX_VOID && method.type != ZX_NULL) {
-    if (method.type != ZX_FUNCTION) {
-      dom_exception(r, "TypeError", "Expected a callable conversion hook.");
-    }
-    ZxValue hint = zx_utf8(r, "number");
-    ZxValue result = zx_call_this(r, method, value, &hint, 1);
-    if (!webidl_object(result)) {
-      return result;
-    }
-  } else {
-    const char *names[] = {"valueOf", "toString"};
-    for (int i = 0; i < 2; i++) {
-      method = field(r, value, names[i]);
-      if (method.type == ZX_FUNCTION) {
-        ZxValue result = zx_call_this(r, method, value, NULL, 0);
-        if (!webidl_object(result)) {
-          return result;
-        }
-      }
-    }
-  }
-  dom_exception(r, "TypeError", "Cannot convert object to a primitive.");
+  return library_call(r, library_value(r, active_page(r), "_webidl"), &value, 1);
 }
 
 static ZxValue webidl_number(ZxRuntime *r, ZxValue value) {
