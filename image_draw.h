@@ -15,8 +15,8 @@ typedef struct {
  * PERCENT of the room left. What falls outside the box is cut from the source. */
 static inline void image_natural_side(double *source, double *length, float *at,
                                       float *side, int size, int percent) {
-  double from = *at + (double)(*side - size) * percent / 100,
-         left = fmax(from, *at), right = fmin(from + size, *at + *side);
+  double from = *at + (double)(*side - size) * percent / 100, left = fmax(from, *at),
+         right = fmin(from + size, *at + *side);
   right = right > left ? right : left;
   *source += left - from;
   *length = right - left;
