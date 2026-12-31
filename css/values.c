@@ -1841,6 +1841,9 @@ static int inherit_property(const char *p, Style *style, const Style *parent) {
     style->letter_spacing = from->letter_spacing;
   } else if (!strcasecmp(p, "word-spacing")) {
     style->word_spacing = from->word_spacing;
+  } else if (!strcasecmp(p, "text-underline-offset")) {
+    style->underline_offset = from->underline_offset;
+    style->underline_offset_mode = from->underline_offset_mode;
   } else if (!strcasecmp(p, "border-collapse")) {
     style->border_collapse = from->border_collapse;
   } else if (!strcasecmp(p, "transform")) {
@@ -4423,6 +4426,18 @@ static int apply_prop(const char *prop, const char *value, Style *style,
       }
       style->word_spacing = (float)n;
     }
+  } else if (!strcasecmp(p, "text-underline-offset")) {
+    int mode;
+    double n;
+    if (!css_parse_length_float(v, &mode, &n, 1, 1) ||
+        (mode != STYLE_AUTO && mode != STYLE_PX && mode != STYLE_PERCENT)) {
+      goto bad;
+    }
+    /* A percentage is of 1em of the element that draws the line. */
+    style->underline_offset_mode = mode == STYLE_AUTO      ? UNDERLINE_OFFSET_AUTO
+                                   : mode == STYLE_PERCENT ? UNDERLINE_OFFSET_EM
+                                                           : UNDERLINE_OFFSET_PX;
+    style->underline_offset = (float)(mode == STYLE_PERCENT ? n / 100 : n);
   } else if (strcasecmp(p, "fill") == 0) {
     unsigned rgb, alpha;
     if (!strcasecmp(v, "none")) {

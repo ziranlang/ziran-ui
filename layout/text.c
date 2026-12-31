@@ -599,6 +599,15 @@ static void paint_run(Bundle *b, int x, int y, char *text, TextFont font,
         lined && (lined->decoration_color_set || lined->decoration_color)
             ? lined->decoration_color
             : color;
+    /* text-underline-offset of the box that draws the line, from the baseline. */
+    if (lined && lined->underline_offset_mode != UNDERLINE_OFFSET_AUTO) {
+      float offset = lined->underline_offset;
+      if (lined->underline_offset_mode == UNDERLINE_OFFSET_EM) {
+        offset *= font.size;
+      }
+      b->scene.text[b->scene.ntext - 1].underline_offset = (short)lroundf(offset);
+      b->scene.text[b->scene.ntext - 1].underline_offset_set = 1;
+    }
   }
 }
 

@@ -2583,6 +2583,8 @@ void css_compute(const CssNode *node, Style *style) {
     style->monospace = parent->monospace;
     style->letter_spacing = parent->letter_spacing;
     style->word_spacing = parent->word_spacing;
+    style->underline_offset = parent->underline_offset;
+    style->underline_offset_mode = parent->underline_offset_mode;
     style->border_collapse = parent->border_collapse;
     style->text_paint = parent->text_paint;
     style->fill = parent->fill;
