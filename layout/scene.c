@@ -139,22 +139,41 @@ void layout_scene_restore(Bundle *b, LayoutMark mark) {
 /* A layout shift moves the clips and round corners with the contents. During retained
  * scrolling the viewport stays put: its own corners and those around it, too, and the
  * caller moves the ones inside. Set the pan clip here so a second pass need not
- * undo or replace clip translations on every paint command. */
+ * undo or replace clip translations on every paint command. The commands of a
+ * transform group are in the group's own coordinates, which move with it (see
+ * app_transform_shift): their clips and corners always shift, and the port clips
+ * the group as a whole, in the coordinates around it. */
 static void shift_scene(Bundle *b, LayoutMark from, LayoutMark to, int dx, int dy,
                         int move_clips, const AppClip *port) {
+  int depth = 0;
   for (int i = from.paint; i < to.paint; i++) {
-    if (port) {
-      b->scene.paint[i].clip = *port;
-    } else if (move_clips && b->scene.paint[i].clipped) {
-      b->scene.paint[i].clip.x += dx;
-      b->scene.paint[i].clip.y += dy;
+    AppPaint *p = &b->scene.paint[i];
+    if (depth) {
+      if (p->clipped) {
+        p->clip.x += dx;
+        p->clip.y += dy;
+      }
+      if (p->shape_count) {
+        p->shape.x += dx;
+        p->shape.y += dy;
+      }
+    } else {
+      if (port) {
+        p->clip = *port;
+      } else if (move_clips && p->clipped) {
+        p->clip.x += dx;
+        p->clip.y += dy;
+      }
+      if (move_clips && p->shape_count) {
+        p->shape.x += dx;
+        p->shape.y += dy;
+      }
     }
-    if (move_clips && b->scene.paint[i].shape_count) {
-      b->scene.paint[i].shape.x += dx;
-      b->scene.paint[i].shape.y += dy;
-    }
-    if (app_transform_group(&b->scene.paint[i])) {
-      app_transform_shift(b->scene.paint[i].transform, (float)dx, (float)dy);
+    if (app_transform_group(p)) {
+      app_transform_shift(p->transform, (float)dx, (float)dy);
+      depth++;
+    } else if (p->kind == PaintTransformEnd && depth) {
+      depth--;
     }
   }
   for (int i = from.text; i < to.text; i++) {
@@ -262,9 +281,27 @@ static int placed_within(const Bundle *b, int index, int port) {
   return b->node[port].swipe_threshold != 0;
 }
 
+/* Whether every paint from AT on stands on the window: the fixed children of a
+ * scrollport, painted after its contents (see flush_deferred). */
+static int fixed_tail(const Bundle *b, int at) {
+  for (int i = at; i < b->scene.npaint; i++) {
+    if (!b->scene.paint[i].fixed) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
 static void clip_node(Bundle *b, int index, AppClip clip, ScrollBox *port,
                       const AppShape *inherit) {
   Node *n = &b->node[index];
+  if (port && n->parent == port->index &&
+      b->style[n->style_id].position == POSITION_FIXED) {
+    /* A fixed child of the scrollport stands on the window, painted after the
+     * contents: a move leaves it and its subtree alone, so the port keeps none of
+     * its clips or corners. */
+    port = NULL;
+  }
   if (port) {
     // Absolutely positioned artwork belongs to its row or page. Its paint range has
     // already been validated by layout_clip_contents. Fixed descendants are anchored
@@ -379,7 +416,7 @@ void layout_clip_contents(Bundle *b, int index, int first_paint) {
       port->retained = SCROLL_STATIC;
     }
     if (first_paint > port->content.from.paint ||
-        port->content.to.paint != b->scene.npaint) {
+        !fixed_tail(b, port->content.to.paint)) {
       port->retained = port->retained == SCROLL_PAN ? SCROLL_STATIC : port->retained;
       port->slides = 0;
       port = NULL;
@@ -391,10 +428,11 @@ void layout_clip_contents(Bundle *b, int index, int first_paint) {
   }
   for (int i = first_paint; i < b->scene.npaint; i++) {
     AppPaint *p = &b->scene.paint[i];
-    if (port && i >= port->content.from.paint && p->clipped) {
+    int moves = port && i >= port->content.from.paint && i < port->content.to.paint;
+    if (moves && p->clipped) {
       remember_clip(b, port, i, p->clip);
     }
-    if (port && i >= port->content.from.paint && p->shape_count) {
+    if (moves && p->shape_count) {
       remember_shape(port, i);
     }
     if (style->html && radius > 0 && p->kind == PaintImage) {
