@@ -19,6 +19,9 @@ static double viewport_size(ZxRuntime *r, Node *doc, int horizontal) {
     return fmax(
         0, number_attr(frame, horizontal ? "width" : "height", horizontal ? 300 : 150));
   }
+  if (touch_display.points) {
+    return horizontal ? touch_display.width : touch_display.height;
+  }
   if (r->viewport) {
     ZxValue size = field(r, r->viewport(r), horizontal ? "width" : "height");
     if (size.type == ZX_NUMBER) {

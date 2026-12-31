@@ -4,6 +4,7 @@
  *   move X Y          moves the mouse to a place in the window
  *   down, up          presses or releases the main button
  *   key NAME          presses a key; Escape also gives up a drag
+ *   touchscreen WIDTH HEIGHT ANGLE POINTS  updates the touch display in CSS pixels
  *   languages A,B     changes the languages that the user prefers
  *   wait MS           lets the page run
  *
@@ -831,6 +832,7 @@ static int languages_changed(ZxRuntime *r) {
 static void input_line(ZxRuntime *r, Node *doc, const char *line) {
   double x, y;
   char word[8];
+  int width, height, angle, points;
   int end = 0;
   if (!*line) {
     return;
@@ -845,6 +847,27 @@ static void input_line(ZxRuntime *r, Node *doc, const char *line) {
     input_released(r, doc);
   } else if (!strncmp(line, "key ", 4) && line[4]) {
     input_key(r, doc, line + 4);
+  } else if (sscanf(line, "touchscreen %d %d %d %d%n", &width, &height, &angle, &points,
+                    &end) == 4 &&
+             !line[end] && width > 0 && height > 0 && points > 0 && angle >= 0 &&
+             angle < 360 && angle % 90 == 0) {
+    int rotated = touch_display.points && angle != touch_display.angle;
+    touch_display.width = width;
+    touch_display.height = height;
+    touch_display.angle = angle;
+    touch_display.points = points;
+    if (rotated) {
+      ZxValue documents = live_documents(r);
+      ZxRoots roots = {r->roots, &documents, 1};
+      r->roots = &roots;
+      for (size_t i = 0; i < documents.heap->length; i++) {
+        Node *owner = unwrap(documents.heap->items[i]);
+        if (!owner->closed && owner->window.type == ZX_USERDATA) {
+          document_load_event(r, owner, owner->window, "orientationchange");
+        }
+      }
+      r->roots = roots.parent;
+    }
   } else if (!strncmp(line, "languages ", 10) && line[10]) {
     snprintf(user_input.languages, sizeof user_input.languages, "%s", line + 10);
     user_input.generation++;

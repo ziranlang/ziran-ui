@@ -343,7 +343,7 @@ static ZxValue navigator_object(ZxRuntime *r, ZxValue scope, Node *doc) {
   put(r, fields, "generation", zx_number(0));
   put(r, fields, "locks", lock_manager(r, scope));
   if (doc) {
-    put(r, fields, "maxTouchPoints", zx_number(DOM_MAX_TOUCH_POINTS));
+    put(r, fields, "maxTouchPoints", zx_number(touch_display.points));
     put(r, fields, "productSub", zx_utf8(r, "20100101"));
     put(r, fields, "oscpu", zx_utf8(r, ""));
     put(r, fields, "vendor", zx_utf8(r, ""));

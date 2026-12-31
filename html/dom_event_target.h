@@ -124,6 +124,9 @@ static void place_handler(ZxRuntime *r, ZxValue registry, ZxValue type, int set,
 
 /* Whether a window has the property NAME for events, as its body shows it. */
 static int window_has_handler(const char *name) {
+  if (!strcmp(name, "onorientationchange")) {
+    return touch_display.points > 0;
+  }
   static const HtmlNode body = {.type = HTML_ELEMENT, .name = "body"};
   HtmlAttribute attr = {.name = name};
   /* Clipboard events bubble to window, but its oncopy/oncut/onpaste properties

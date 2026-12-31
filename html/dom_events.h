@@ -1,6 +1,7 @@
-/* The standalone DOM host has no touch input provider. This and an insecure page
- * limit event properties, not explicit listeners or synthetic events. */
-enum { DOM_MAX_TOUCH_POINTS = 0 };
+/* The host input stream can supply a touchscreen and rotate its display. */
+static struct {
+  int width, height, angle, points;
+} touch_display;
 
 /* The address that the host gives the page of the program, as a server would for a
  * browser, or NULL. Without one the page has an opaque origin. */
@@ -23,7 +24,7 @@ static int handler_exposed(const char *name) {
     return secure_context();
   }
   if (token_in("ontouchstart ontouchmove ontouchend ontouchcancel", name)) {
-    return DOM_MAX_TOUCH_POINTS > 0;
+    return touch_display.points > 0;
   }
   return 1;
 }

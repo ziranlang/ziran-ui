@@ -126,14 +126,19 @@ static ZxValue display_read(ZxRuntime *r, ZxValue fn, const ZxValue *args,
     doc = display_root(doc);
   }
   if (!strcmp(name, "type")) {
-    return zx_utf8(r, viewport_size(r, doc, 1) >= viewport_size(r, doc, 0)
-                          ? "landscape-primary"
-                          : "portrait-primary");
+    int landscape = viewport_size(r, doc, 1) >= viewport_size(r, doc, 0);
+    if (touch_display.angle >= 180) {
+      return zx_utf8(r, landscape ? "landscape-secondary" : "portrait-secondary");
+    }
+    return zx_utf8(r, landscape ? "landscape-primary" : "portrait-primary");
   }
   if (token_in("width availWidth height availHeight", name)) {
     return zx_number(viewport_size(r, doc, token_in("width availWidth", name)));
   }
-  /* Unrotated display, no pinch zoom or independent viewport panning. */
+  if (!strcmp(name, "angle")) {
+    return zx_number(touch_display.angle);
+  }
+  /* No pinch zoom or independent viewport panning. */
   return zx_number(0);
 }
 
@@ -188,7 +193,25 @@ static ZxValue turn_screen(ZxRuntime *r, ZxValue fn, const ZxValue *args,
                     : "screen.orientation.lock() is not available on this device."));
 }
 
+static ZxValue window_orientation(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                                  size_t count) {
+  (void)r;
+  (void)fn;
+  (void)args;
+  (void)count;
+  return zx_number(touch_display.angle == 270 ? -90 : touch_display.angle);
+}
+
 static void display_globals(ZxRuntime *r, Node *doc, ZxValue fields) {
+  if (touch_display.points) {
+    ZxValue desc = own_fields(r);
+    put(r, desc, "get",
+        receiver_function(r, window_orientation, zx_void(), "get orientation", 0));
+    put(r, desc, "enumerable", zx_boolean(1));
+    put(r, desc, "configurable", zx_boolean(1));
+    define_accessor(r, doc->window.heap->items[0], zx_utf8(r, "orientation"), desc, 0,
+                    0);
+  }
   ZxValue external = webidl_interface(r, fields, "External");
   const char *methods[] = {"AddSearchProvider", "IsSearchProviderInstalled"};
   for (int i = 0; i < 2; i++) {
