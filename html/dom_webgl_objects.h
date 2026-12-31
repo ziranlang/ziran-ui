@@ -11,6 +11,7 @@ typedef struct {
 typedef struct {
   WebGLView *layers;
   GLint views, view_location;
+  GLuint view_index; /* One-based private uniform index, or zero. */
   ZxValue object;
   ZxValue owner;
   GLint location;

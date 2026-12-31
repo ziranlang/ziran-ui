@@ -168,6 +168,15 @@ static char *webgl_program_text(GLuint id, int op, GLuint index, GLenum *type,
   return text;
 }
 
+/* Public uniform indices omit the view ID injected into multiview shaders. */
+static GLuint webgl_uniform_index(WebGLObject *program, GLuint index) {
+  if (program->view_index && index >= program->view_index - 1 &&
+      index != GL_INVALID_INDEX) {
+    index++;
+  }
+  return index;
+}
+
 /* Arrays of uniform indices and feedback names are converted before binding. */
 static ZxValue webgl_program_list(ZxRuntime *r, WebGLDevice *d, ZxValue state,
                                   ZxValue owner, int op, ZxValue values, GLenum key) {
@@ -198,7 +207,7 @@ static ZxValue webgl_program_list(ZxRuntime *r, WebGLDevice *d, ZxValue state,
   }
   for (size_t i = 0; i < n; i++) {
     if (op == WP_UNIFORM_INFO) {
-      indices[i] = strings.heap->items[i].number;
+      indices[i] = webgl_uniform_index(program, strings.heap->items[i].number);
     } else {
       names[i] = zx_to_utf8(r, strings.heap->items[i]);
     }
@@ -210,6 +219,14 @@ static ZxValue webgl_program_list(ZxRuntime *r, WebGLDevice *d, ZxValue state,
       dom_gl.TransformFeedbackVaryings(id, n, (const char *const *)names, key);
     } else if (op == WP_UNIFORM_INDICES) {
       dom_gl.GetUniformIndices(id, n, (const char *const *)names, indices);
+      for (size_t i = 0; program->view_index && i < n; i++) {
+        if (indices[i] == program->view_index - 1) {
+          indices[i] = GL_INVALID_INDEX;
+        } else if (indices[i] >= program->view_index &&
+                   indices[i] != GL_INVALID_INDEX) {
+          indices[i]--;
+        }
+      }
     } else {
       dom_gl.GetActiveUniformsiv(id, n, indices, key, data);
     }
@@ -332,14 +349,15 @@ static ZxValue webgl_program_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   case WP_UNIFORM:
   case WP_VARYING:
     if (op != WP_SHADER_LOG || !shader->stale_log) {
-      output = webgl_program_text(id, op, a[1], &type, &size);
+      output = webgl_program_text(
+          id, op, op == WP_UNIFORM ? webgl_uniform_index(program, a[1]) : a[1], &type,
+          &size);
     }
     break;
   case WP_PROGRAM_PARAMETER:
   case WP_SHADER_PARAMETER:
     result = webgl_program_parameter(d, id, a[1], op == WP_SHADER_PARAMETER);
-    if (program && program->views && program->view_location >= 0 &&
-        a[1] == GL_ACTIVE_UNIFORMS) {
+    if (program && program->view_index && a[1] == GL_ACTIVE_UNIFORMS) {
       result = zx_number(result.number - 1);
     }
     break;
@@ -363,12 +381,21 @@ static ZxValue webgl_program_call(ZxRuntime *r, ZxValue fn, const ZxValue *args,
       if (linked) {
         program->views = 0;
         program->view_location = -1;
+        program->view_index = 0;
         dom_gl.GetAttachedShaders(id, 2, &size, shaders);
         for (int j = 0; j < size; j++) {
           WebGLObject *part = webgl_find(state, WG_SHADER, shaders[j], zx_void());
           if (part && part->views) {
             program->views = part->views;
-            program->view_location = dom_gl.GetUniformLocation(id, WEBGL_VIEW_ID);
+            const char *name = WEBGL_VIEW_ID;
+            program->view_location = dom_gl.GetUniformLocation(id, name);
+            if (program->view_location >= 0) {
+              GLuint index = GL_INVALID_INDEX;
+              dom_gl.GetUniformIndices(id, 1, &name, &index);
+              if (index != GL_INVALID_INDEX) {
+                program->view_index = index + 1;
+              }
+            }
           }
         }
       }
