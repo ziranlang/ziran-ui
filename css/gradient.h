@@ -6,6 +6,10 @@
 
 enum { CSS_GRADIENT_STOPS = 64 };
 
+/* Color interpolation method. sRGB-linear also sets linear_light. */
+enum { CSS_GRADIENT_SRGB, CSS_GRADIENT_SRGB_LINEAR, CSS_GRADIENT_OKLAB, CSS_GRADIENT_OKLCH };
+enum { CSS_HUE_SHORTER, CSS_HUE_LONGER, CSS_HUE_INCREASING, CSS_HUE_DECREASING };
+
 typedef struct {
   uint32_t color; /* Unpremultiplied ARGB. */
   CssNumeric position, hint;
@@ -14,6 +18,7 @@ typedef struct {
 
 typedef struct CssGradient {
   int kind, repeating, linear_light;
+  unsigned char space, hue; /* CSS_GRADIENT_*, CSS_HUE_* */
   int direction_x, direction_y, circle, extent, explicit_size;
   double angle;
   CssNumeric center[2], radius[2];

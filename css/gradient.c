@@ -192,13 +192,35 @@ static int prelude(Slice slice, const CssNumericContext *context, CssGradient *g
   /* Explicit interpolation is shared by all three image functions. */
   for (int i = 0; i < count; i++) {
     if (keyword(tokens[i], "in")) {
-      if (i + 1 >= count ||
-          (!keyword(tokens[i + 1], "srgb") && !keyword(tokens[i + 1], "srgb-linear"))) {
+      if (i + 1 >= count) {
         return 0;
       }
-      g->linear_light = keyword(tokens[i + 1], "srgb-linear");
-      memmove(tokens + i, tokens + i + 2, (size_t)(count - i - 2) * sizeof *tokens);
-      count -= 2;
+      static const char *const spaces[] = {"srgb", "srgb-linear", "oklab", "oklch"};
+      int space = -1;
+      for (int k = 0; k < 4; k++) {
+        if (keyword(tokens[i + 1], spaces[k])) {
+          space = k;
+        }
+      }
+      if (space < 0) {
+        return 0;
+      }
+      g->space = (unsigned char)space;
+      g->linear_light = space == CSS_GRADIENT_SRGB_LINEAR;
+      int used = 2;
+      /* A polar space may name its hue interpolation method. */
+      static const char *const hues[] = {"shorter", "longer", "increasing", "decreasing"};
+      for (int k = 0; k < 4 && space == CSS_GRADIENT_OKLCH && i + 2 < count; k++) {
+        if (keyword(tokens[i + 2], hues[k])) {
+          if (i + 3 >= count || !keyword(tokens[i + 3], "hue")) {
+            return 0;
+          }
+          g->hue = (unsigned char)k;
+          used = 4;
+        }
+      }
+      memmove(tokens + i, tokens + i + used, (size_t)(count - i - used) * sizeof *tokens);
+      count -= used;
       for (int j = 0; j < count; j++) {
         if (keyword(tokens[j], "in")) {
           return 0;
@@ -526,6 +548,81 @@ static double encode(double v) {
   return v <= .0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - .055;
 }
 
+/* OKLab of an ARGB color (CSS Color 4 matrices, via linear sRGB). */
+static void oklab(uint32_t color, double out[3]) {
+  double r = decode(((color >> 16) & 255) / 255.0), g = decode(((color >> 8) & 255) / 255.0),
+         b = decode((color & 255) / 255.0);
+  double l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  double m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  double s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  out[0] = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s;
+  out[1] = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  out[2] = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+}
+
+/* ARGB of an OKLab color, clipped into sRGB. */
+static uint32_t oklab_argb(const double lab[3], double alpha) {
+  double l = lab[0] + 0.3963377774 * lab[1] + 0.2158037573 * lab[2];
+  double m = lab[0] - 0.1055613458 * lab[1] - 0.0638541728 * lab[2];
+  double s = lab[0] - 0.0894841775 * lab[1] - 1.2914855480 * lab[2];
+  l = l * l * l;
+  m = m * m * m;
+  s = s * s * s;
+  double rgb[3] = {4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                   -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                   -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s};
+  uint32_t result = (uint32_t)lround(fmin(1, fmax(0, alpha)) * 255) << 24;
+  for (int i = 0; i < 3; i++) {
+    double c = encode(fmin(1, fmax(0, rgb[i])));
+    result |= (uint32_t)lround(fmin(1, fmax(0, c)) * 255) << (16 - 8 * i);
+  }
+  return result;
+}
+
+/* Premultiplied interpolation in OKLab or OKLCH (CSS Color 4, section 12). */
+static uint32_t mix_oklab(const CssGradient *g, uint32_t a, uint32_t b, double t) {
+  double alpha_a = (a >> 24) / 255.0, alpha_b = (b >> 24) / 255.0;
+  double alpha = alpha_a * (1 - t) + alpha_b * t;
+  if (alpha <= 0) {
+    return 0;
+  }
+  double la[3], lb[3], out[3];
+  oklab(a, la);
+  oklab(b, lb);
+  double wa = alpha_a * (1 - t) / alpha, wb = alpha_b * t / alpha;
+  if (g->space != CSS_GRADIENT_OKLCH) {
+    for (int i = 0; i < 3; i++) {
+      out[i] = la[i] * wa + lb[i] * wb;
+    }
+    return oklab_argb(out, alpha);
+  }
+  double ca = hypot(la[1], la[2]), cb = hypot(lb[1], lb[2]);
+  double ha = atan2(la[2], la[1]) * 180 / GRADIENT_PI,
+         hb = atan2(lb[2], lb[1]) * 180 / GRADIENT_PI;
+  /* An achromatic end has no hue and takes the other one. */
+  if (ca < 2e-4) {
+    ha = hb;
+  }
+  if (cb < 2e-4) {
+    hb = ha;
+  }
+  double d = hb - ha;
+  if (g->hue == CSS_HUE_SHORTER) {
+    d = d > 180 ? d - 360 : d < -180 ? d + 360 : d;
+  } else if (g->hue == CSS_HUE_LONGER) {
+    d = d > 0 && d < 180 ? d - 360 : d > -180 && d <= 0 ? d + 360 : d;
+  } else if (g->hue == CSS_HUE_INCREASING) {
+    d = d < 0 ? d + 360 : d;
+  } else {
+    d = d > 0 ? d - 360 : d;
+  }
+  double h = (ha + d * t) * GRADIENT_PI / 180, c = ca * wa + cb * wb;
+  out[0] = la[0] * wa + lb[0] * wb;
+  out[1] = c * cos(h);
+  out[2] = c * sin(h);
+  return oklab_argb(out, alpha);
+}
+
 /* CSS Images 3, repeating-gradient average for subpixel/zero periods. */
 static uint32_t average(const CssGradientPaint *p) {
   const CssGradient *g = p->gradient;
@@ -608,6 +705,9 @@ uint32_t css_gradient_sample(const CssGradientPaint *p, double x, double y) {
     fraction = hint <= 0 ? 1 : hint >= 1 ? 0 : pow(fraction, log(.5) / log(hint));
   }
   uint32_t a = g->stops[left].color, b = g->stops[right].color;
+  if (g->space >= CSS_GRADIENT_OKLAB) {
+    return mix_oklab(g, a, b, fraction);
+  }
   double alpha_a = (a >> 24) / 255.0, alpha_b = (b >> 24) / 255.0;
   double alpha = alpha_a * (1 - fraction) + alpha_b * fraction;
   uint32_t result = (uint32_t)lround(alpha * 255) << 24;
@@ -643,6 +743,13 @@ static unsigned linear_stop(const CssGradientPaint *p, double x, double y) {
  * color have that color too. */
 static void linear_run(const CssGradientPaint *p, double x, double y, unsigned from,
                        unsigned to, uint32_t *pixels) {
+  /* Through OKLab or OKLCH a channel may rise and fall between two stops. */
+  if (p->gradient->space >= CSS_GRADIENT_OKLAB) {
+    for (unsigned i = from + 1; i < to; i++) {
+      pixels[i] = css_gradient_sample(p, x + i, y);
+    }
+    return;
+  }
   while (to - from > 1) {
     if (pixels[from] == pixels[to] &&
         linear_stop(p, x + from, y) == linear_stop(p, x + to, y)) {
