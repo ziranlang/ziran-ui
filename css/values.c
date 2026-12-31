@@ -2848,7 +2848,7 @@ static Property property_parser(const char *p) {
       return (Property){PROP_GENERAL, "auto|<angle>"};
     }
     if (!strcasecmp(p, "grid-template-areas")) {
-      return (Property){PROP_GENERAL, "none;<string>+"};
+      return (Property){PROP_GRID, "none;<string>+"};
     }
     if (!strcasecmp(p, "grid-template-columns") ||
         !strcasecmp(p, "grid-template-rows")) {
