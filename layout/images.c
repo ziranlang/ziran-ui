@@ -221,7 +221,30 @@ int layout_image(Bundle *b, int idx, const LayoutBox *box) {
   layout_image_size(b, idx, bw, fixed_h, avail, edges_x, edges_y, &iw, &ih);
   int loaded = n->image.bytes || n->image.load;
   int filled = (st->flags & STYLE_BG) && st->bg != STYLE_TRANSPARENT;
-  if (loaded && (filled || st->shadows.count || border)) {
+  /* Borders and radii of the CSS box (border-radius: 50%, border styles): the face
+   * rect draws them once layout prepares its css_box, and the picture sits inside the
+   * borders with the inner curve. */
+  int custom = st->border_css.radius_set || st->border_css.style_set ||
+               st->border_css.current_color || st->border_css.shape_set;
+  int edges[4] = {border, border, border, border}, inner = -1;
+  if (custom) {
+    CssBorderPaint paint;
+    css_border_prepare(st, iw, ih, (st->flags & STYLE_COLOR) ? st->color : box->color,
+                       &paint);
+    inner = (int)fmaxf(0, paint.radius[0] - paint.width[0]);
+    for (int i = 0; i < 8; i++) {
+      if (paint.radius[i] != paint.radius[0] || paint.width[i / 2] != paint.width[0]) {
+        inner = 0;
+      }
+    }
+    for (int side = 0; side < 4; side++) {
+      edges[side] = css_border_width(st, side);
+    }
+    if (edges[1] + edges[3] >= iw || edges[0] + edges[2] >= ih) {
+      edges[0] = edges[1] = edges[2] = edges[3] = 0;
+    }
+  }
+  if (loaded && (filled || st->shadows.count || border || custom)) {
     int rect = layout_add_rect(b, bx, by, iw, ih, filled ? st->bg : STYLE_TRANSPARENT,
                                radius, border, border_color);
     b->scene.rect[rect].shadows = css_outer_shadows(st);
@@ -234,6 +257,9 @@ int layout_image(Bundle *b, int idx, const LayoutBox *box) {
     }
     app_room(&b->scene, APP_ROOM_IMAGE, b->scene.nimage + 1);
     int inset = border * 2 < iw && border * 2 < ih ? border : 0;
+    if (custom) {
+      inset = 0;
+    }
     AppImage *image = &b->scene.image[b->scene.nimage++];
     *image = n->image;
     image->owner_node = idx + 1;
@@ -246,6 +272,13 @@ int layout_image(Bundle *b, int idx, const LayoutBox *box) {
     image->w = iw - inset * 2;
     image->h = ih - inset * 2;
     image->radius = radius > inset ? radius - inset : 0;
+    if (custom) {
+      image->x += edges[3];
+      image->y += edges[0];
+      image->w -= edges[1] + edges[3];
+      image->h -= edges[0] + edges[2];
+      image->radius = inner;
+    }
     if (image->tinted == APP_IMAGE_TINT_CURRENT) {
       image->tinted = 1;
       image->tint = box->color;
