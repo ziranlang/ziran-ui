@@ -44,19 +44,22 @@ function open(devices, constraints, what) {
   });
 }
 
+let inputGroup;
 class MediaDevices extends Hidden {
   enumerateDevices() {
     return attempt(() => {
       own(this, "media devices");
-      return host("media kinds").map((media) =>
-        make(media === "audiooutput" ? MediaDeviceInfo : InputDeviceInfo, {
+      return host("media kinds").map((media) => {
+        const format = media === "audioinput" && host("audio input format");
+        return make(media === "audiooutput" ? MediaDeviceInfo : InputDeviceInfo, {
           kind: "media device",
           deviceId: "",
-          groupId: "",
+          groupId: format ? (inputGroup ??= crypto.randomUUID()) : "",
+          format,
           label: "",
           media
-        })
-      );
+        });
+      });
     });
   }
   getSupportedConstraints() {
@@ -101,7 +104,16 @@ Object.defineProperty(MediaDeviceInfo.prototype, "kind", {
 
 class InputDeviceInfo extends MediaDeviceInfo {
   getCapabilities() {
-    return own(this, "media device") && {};
+    const { format, groupId } = own(this, "media device");
+    if (!format) {
+      return {};
+    }
+    const [channels, rate] = format;
+    return {
+      groupId,
+      channelCount: { min: channels, max: channels },
+      sampleRate: { min: rate, max: rate }
+    };
   }
 }
 

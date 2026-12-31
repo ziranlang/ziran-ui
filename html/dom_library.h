@@ -5,6 +5,7 @@
 #include "web-library.inc"
 
 #include "dom_picture.h"
+#include "dom_audio_input.h"
 #include "dom_midi.h"
 #include "dom_transform.h"
 #include <glob.h>
@@ -162,6 +163,9 @@ static ZxValue library_host(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   if (!strcmp(action, "keep awake")) {
     keep_awake(zx_truth(args[1]));
     return zx_void();
+  }
+  if (!strcmp(action, "audio input format")) {
+    return audio_input_format(r, page);
   }
   if (!strcmp(action, "media kinds")) {
     return media_kinds(r);
