@@ -407,14 +407,11 @@ void layout_clip_contents(Bundle *b, int index, int first_paint) {
       }
     }
   }
-  /* Corner rounding rides the clip only while the element stays put, so a
-   * retained pan keeps its plain clips and this subtree repaints in full. */
+  /* The port's own corners stay put while its contents pan: they are given
+   * after the contents' shapes are remembered, so only those move. */
   int rounded = radius > 0 && clip.w > 0 && clip.h > 0 && clip.x > INT_MIN / 8 &&
                 clip.y > INT_MIN / 8;
   if (port && (port->retained == SCROLL_PAN || port->slides)) {
-    if (rounded && port->retained == SCROLL_PAN) {
-      port->retained = SCROLL_STATIC;
-    }
     if (first_paint > port->content.from.paint ||
         !fixed_tail(b, port->content.to.paint)) {
       port->retained = port->retained == SCROLL_PAN ? SCROLL_STATIC : port->retained;
