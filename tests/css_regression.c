@@ -16,7 +16,8 @@ _Noreturn void zx_error(const char *message, ...) {
 static void named_areas(void) {
   Style style = {0};
   css_apply_inline("grid-template-areas: 'a a .' '. . .'; grid-template-rows: 5px;"
-                   "grid-template-rows: initial", &style);
+                   "grid-template-rows: initial",
+                   &style);
   unsigned rows = 0, columns = 1;
   css_grid_area_extent(style.grid_rows, &rows, &columns);
   assert(rows == 2 && columns == 3 && !style.grid_rows->count);
@@ -32,7 +33,8 @@ static void named_areas(void) {
 static void colors(void) {
   Style style = {0};
   css_apply_inline("color-scheme: light; color: light-dark(red, blue);"
-                   "background-color: light-dark(red, blue); color-scheme: dark", &style);
+                   "background-color: light-dark(red, blue); color-scheme: dark",
+                   &style);
   assert(style.color == 0xff && style.bg == 0xff);
   CssGradient g;
   CssGradientPaint p;
@@ -48,23 +50,29 @@ static void colors(void) {
   }
 }
 
-/* A row across a glow equals its single pixels, inside and past the last stop. */
+/* A row across a glow equals its single pixels, inside and past the last stop. Wide
+ * rows take their colors from a table. */
 static void glow(void) {
   static const char *const images[] = {
       "radial-gradient(circle 17px at 50% 40px, red, blue)",
       "radial-gradient(30px 9px at 0 20px, red, 40%, transparent 80%)",
-      "radial-gradient(circle 0px at 50px 40px, red, blue)"};
+      "radial-gradient(circle 0px at 50px 40px, red, blue)",
+      "radial-gradient(circle 170px at 50% 40px, #80cbc4d0, transparent)",
+      "radial-gradient(190px 60px at 45% 30px, red, blue 40%, 55%, #0f08 80%)",
+      "radial-gradient(circle 150px at 200px 20px, red 30px, blue 30px, lime 90px)",
+      "radial-gradient(circle 300px at 50% 50% in srgb-linear, #102030, #ffe0c040)",
+      "radial-gradient(circle 150px at 50% 50% in oklab, red, blue)"};
   Style style = {0};
   CssNumericContext ctx = {0};
-  for (int n = 0; n < 3; n++) {
+  for (size_t n = 0; n < sizeof images / sizeof *images; n++) {
     CssGradient g;
     CssGradientPaint p;
     assert(css_gradient_read(images[n], &style, NULL, &ctx, &g));
-    assert(css_gradient_prepare(&g, 101, 80, &p));
+    assert(css_gradient_prepare(&g, 401, 80, &p));
     for (int y = 0; y < 80; y++) {
-      uint32_t row[101];
-      css_gradient_row(&p, .5, y + .5, 101, row);
-      for (int x = 0; x < 101; x++) {
+      uint32_t row[401];
+      css_gradient_row(&p, .5, y + .5, 401, row);
+      for (int x = 0; x < 401; x++) {
         assert(row[x] == css_gradient_sample(&p, x + .5, y + .5));
       }
     }
@@ -72,8 +80,8 @@ static void glow(void) {
 }
 
 static void pictures(void) {
-  AppImage image = {.w = 100, .h = 80, .object_fit = OBJECT_NONE,
-                    .object_x = 50, .object_y = 50};
+  AppImage image = {
+      .w = 100, .h = 80, .object_fit = OBJECT_NONE, .object_x = 50, .object_y = 50};
   ImagePlacement p = image_placement(&image, 3, 4, 120, 40, 0);
   assert(p.sx == 13 && p.sw == 100 && p.box[1] == 20 && p.box[3] == 40);
   image.object_fit = OBJECT_SCALE_DOWN;
@@ -85,17 +93,22 @@ static void pictures(void) {
 
 static void motion(void) {
   Style a = {0}, b = {0};
-  css_apply_inline("translate: 4px; rotate: .25turn; scale: 2; transform: translateX(50%);"
-                   "box-shadow: 10px 4px red; text-decoration: underline overline;"
-                   "text-underline-offset: 25%", &b);
-  assert(b.individual_set == (INDIVIDUAL_TRANSLATE | INDIVIDUAL_ROTATE | INDIVIDUAL_SCALE));
+  css_apply_inline(
+      "translate: 4px; rotate: .25turn; scale: 2; transform: translateX(50%);"
+      "box-shadow: 10px 4px red; text-decoration: underline overline;"
+      "text-underline-offset: 25%",
+      &b);
+  assert(b.individual_set ==
+         (INDIVIDUAL_TRANSLATE | INDIVIDUAL_ROTATE | INDIVIDUAL_SCALE));
   assert(b.individual[0] == 4 && b.individual[2] == 90 && b.individual[4] == 2);
   assert((b.decoration & DECORATION_OVERLINE) && b.underline_offset == .25f);
-  uint64_t mask = css_motion_properties("transform") | css_motion_properties("box-shadow");
+  uint64_t mask =
+      css_motion_properties("transform") | css_motion_properties("box-shadow");
   for (unsigned i = 0; i < CSS_MOTION_PROPERTIES; ++i) {
     if (mask & (UINT64_C(1) << i)) {
-      css_motion_set(&a, i, css_motion_interpolate(i, css_motion_get(&a, i),
-                                                   css_motion_get(&b, i), .5));
+      css_motion_set(
+          &a, i,
+          css_motion_interpolate(i, css_motion_get(&a, i), css_motion_get(&b, i), .5));
     }
   }
   assert(a.translate_percent[0] == 25 && a.transform_set);

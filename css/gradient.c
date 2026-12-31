@@ -209,7 +209,8 @@ static int prelude(Slice slice, const CssNumericContext *context, CssGradient *g
       g->linear_light = space == CSS_GRADIENT_SRGB_LINEAR;
       int used = 2;
       /* A polar space may name its hue interpolation method. */
-      static const char *const hues[] = {"shorter", "longer", "increasing", "decreasing"};
+      static const char *const hues[] = {"shorter", "longer", "increasing",
+                                         "decreasing"};
       for (int k = 0; k < 4 && space == CSS_GRADIENT_OKLCH && i + 2 < count; k++) {
         if (keyword(tokens[i + 2], hues[k])) {
           if (i + 3 >= count || !keyword(tokens[i + 3], "hue")) {
@@ -219,7 +220,8 @@ static int prelude(Slice slice, const CssNumericContext *context, CssGradient *g
           used = 4;
         }
       }
-      memmove(tokens + i, tokens + i + used, (size_t)(count - i - used) * sizeof *tokens);
+      memmove(tokens + i, tokens + i + used,
+              (size_t)(count - i - used) * sizeof *tokens);
       count -= used;
       for (int j = 0; j < count; j++) {
         if (keyword(tokens[j], "in")) {
@@ -550,8 +552,8 @@ static double encode(double v) {
 
 /* OKLab of an ARGB color (CSS Color 4 matrices, via linear sRGB). */
 static void oklab(uint32_t color, double out[3]) {
-  double r = decode(((color >> 16) & 255) / 255.0), g = decode(((color >> 8) & 255) / 255.0),
-         b = decode((color & 255) / 255.0);
+  double r = decode(((color >> 16) & 255) / 255.0),
+         g = decode(((color >> 8) & 255) / 255.0), b = decode((color & 255) / 255.0);
   double l = cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   double m = cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
   double s = cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
@@ -652,43 +654,10 @@ static uint32_t average(const CssGradientPaint *p) {
   return result;
 }
 
-uint32_t css_gradient_sample(const CssGradientPaint *p, double x, double y) {
+/* The color at POSITION between the first and the last stop, or outside them. */
+static uint32_t position_color(const CssGradientPaint *p, double position) {
   const CssGradient *g = p->gradient;
-  /* 64-bit ARM calculates a long double in software, at every pixel. */
-  double position;
-  if (!isfinite(x) || !isfinite(y)) {
-    return 0;
-  }
-  double period = p->positions[g->count - 1] - p->positions[0];
-  if (g->repeating && (period <= 0 || (g->kind != 2 && period < .5))) {
-    return average(p);
-  }
-  if (!g->kind) {
-    position =
-        (x - p->center_x) * p->axis_x + (y - p->center_y) * p->axis_y + p->length / 2;
-  } else if (g->kind == 1) {
-    if (p->radius_x <= 0 || p->radius_y <= 0) {
-      return g->repeating ? average(p) : g->stops[g->count - 1].color;
-    }
-    double across = x - p->center_x,
-           down = (y - p->center_y) * p->radius_x / p->radius_y;
-    position = sqrt(across * across + down * down);
-  } else {
-    position =
-        atan2(x - p->center_x, p->center_y - y) / (2 * GRADIENT_PI) - g->angle / 360;
-    position -= floor(position);
-  }
-  double first = p->positions[0], last = p->positions[g->count - 1];
-  if (g->repeating) {
-    double period = last - first;
-    if (period <= 0) {
-      return g->stops[g->count - 1].color;
-    }
-    position = first + fmod(position - first, period);
-    if (position < first) {
-      position += period;
-    }
-  }
+  double first = p->positions[0];
   if (position < first) {
     return g->stops[0].color;
   }
@@ -728,6 +697,46 @@ uint32_t css_gradient_sample(const CssGradientPaint *p, double x, double y) {
     result |= (uint32_t)lround(fmin(1, fmax(0, c)) * 255) << shift;
   }
   return result;
+}
+
+uint32_t css_gradient_sample(const CssGradientPaint *p, double x, double y) {
+  const CssGradient *g = p->gradient;
+  /* 64-bit ARM calculates a long double in software, at every pixel. */
+  double position;
+  if (!isfinite(x) || !isfinite(y)) {
+    return 0;
+  }
+  double period = p->positions[g->count - 1] - p->positions[0];
+  if (g->repeating && (period <= 0 || (g->kind != 2 && period < .5))) {
+    return average(p);
+  }
+  if (!g->kind) {
+    position =
+        (x - p->center_x) * p->axis_x + (y - p->center_y) * p->axis_y + p->length / 2;
+  } else if (g->kind == 1) {
+    if (p->radius_x <= 0 || p->radius_y <= 0) {
+      return g->repeating ? average(p) : g->stops[g->count - 1].color;
+    }
+    double across = x - p->center_x,
+           down = (y - p->center_y) * p->radius_x / p->radius_y;
+    position = sqrt(across * across + down * down);
+  } else {
+    position =
+        atan2(x - p->center_x, p->center_y - y) / (2 * GRADIENT_PI) - g->angle / 360;
+    position -= floor(position);
+  }
+  double first = p->positions[0], last = p->positions[g->count - 1];
+  if (g->repeating) {
+    double period = last - first;
+    if (period <= 0) {
+      return g->stops[g->count - 1].color;
+    }
+    position = first + fmod(position - first, period);
+    if (position < first) {
+      position += period;
+    }
+  }
+  return position_color(p, position);
 }
 
 /* The pair of stops around the pixel X,Y of a linear gradient. */
@@ -783,6 +792,123 @@ static void radial_reach(const CssGradientPaint *p, double x, double y, unsigned
   *to = (unsigned)fmin(count, fmax(0, right));
 }
 
+/* The colors of a radial gradient by the square of the distance from its center. Each
+ * change of color lies between LOW and HIGH, from where on COLOR holds. */
+typedef struct {
+  double low, high;
+  uint32_t color;
+} RampChange;
+
+/* The last gradient that had a table. A box is drawn in tiles, which share it. */
+static _Thread_local struct {
+  unsigned stops, count, capacity;
+  int linear_light;
+  uint32_t colors[CSS_GRADIENT_STOPS], center;
+  double positions[CSS_GRADIENT_STOPS], hints[CSS_GRADIENT_STOPS];
+  RampChange *changes;
+} ramp;
+
+static int ramp_matches(const CssGradientPaint *p) {
+  const CssGradient *g = p->gradient;
+  if (!ramp.stops || ramp.stops != g->count || ramp.linear_light != g->linear_light) {
+    return 0;
+  }
+  for (unsigned i = 0; i < g->count; i++) {
+    if (ramp.colors[i] != g->stops[i].color || ramp.positions[i] != p->positions[i] ||
+        memcmp(&ramp.hints[i], &p->hints[i], sizeof *ramp.hints)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static int ramp_change(double low, double high, uint32_t color) {
+  if (ramp.count == ramp.capacity) {
+    unsigned capacity = ramp.capacity ? 2 * ramp.capacity : 256;
+    RampChange *changes = realloc(ramp.changes, capacity * sizeof *changes);
+    if (!changes) {
+      return 0;
+    }
+    ramp.changes = changes;
+    ramp.capacity = capacity;
+  }
+  ramp.changes[ramp.count++] = (RampChange){low, high, color};
+  return 1;
+}
+
+/* Between two stops each channel only rises or only falls, so equal ends have only
+ * that color between them. Few pixels fall into a hundredth of a square pixel. */
+static int ramp_between(const CssGradientPaint *p, double low, uint32_t from,
+                        double high, uint32_t to) {
+  while (from != to && high - low > .01) {
+    double middle = low + (high - low) / 2;
+    uint32_t color = position_color(p, sqrt(middle));
+    if (!ramp_between(p, low, from, middle, color)) {
+      return 0;
+    }
+    low = middle;
+    from = color;
+  }
+  return from == to || ramp_change(low, high, to);
+}
+
+static int ramp_make(const CssGradientPaint *p) {
+  const CssGradient *g = p->gradient;
+  ramp.stops = ramp.count = 0;
+  double low = 0;
+  uint32_t color = ramp.center = position_color(p, 0);
+  for (unsigned i = 0; i < g->count; i++) {
+    /* Just before a stop, and at it, where the color can jump. */
+    double high = p->positions[i] * p->positions[i], before = high - 1e-6 * (1 + high);
+    if (!(p->positions[i] > 0) || before <= low) {
+      before = low;
+    }
+    uint32_t last = position_color(p, sqrt(before));
+    if (!ramp_between(p, low, color, before, last)) {
+      return 0;
+    }
+    if (p->positions[i] > 0 && high > before) {
+      color = position_color(p, sqrt(high));
+      if (color != last && !ramp_change(before, high, color)) {
+        return 0;
+      }
+      low = high;
+    } else {
+      color = last;
+    }
+  }
+  ramp.linear_light = g->linear_light;
+  for (unsigned i = 0; i < g->count; i++) {
+    ramp.colors[i] = g->stops[i].color;
+    ramp.positions[i] = p->positions[i];
+    ramp.hints[i] = p->hints[i];
+  }
+  ramp.stops = g->count;
+  return 1;
+}
+
+/* Along a row the distance falls to the center and then rises, so the place in the
+ * table only moves by a few entries at each pixel. */
+static void radial_run(const CssGradientPaint *p, double x, double y, unsigned from,
+                       unsigned to, uint32_t *pixels) {
+  double down = (y - p->center_y) * p->radius_x / p->radius_y;
+  const RampChange *changes = ramp.changes;
+  unsigned at = ramp.count;
+  for (unsigned i = from; i < to; i++) {
+    double across = x + i - p->center_x, square = across * across + down * down;
+    while (at && square < changes[at - 1].high) {
+      at--;
+    }
+    while (at < ramp.count && square >= changes[at].high) {
+      at++;
+    }
+    pixels[i] = at < ramp.count && square >= changes[at].low
+                    ? position_color(p, sqrt(square))
+                : at ? changes[at - 1].color
+                     : ramp.center;
+  }
+}
+
 void css_gradient_row(const CssGradientPaint *p, double x, double y, unsigned count,
                       uint32_t *pixels) {
   if (count && !p->gradient->kind && !p->gradient->repeating) {
@@ -796,8 +922,20 @@ void css_gradient_row(const CssGradientPaint *p, double x, double y, unsigned co
     radial_reach(p, x, y, &from, &to);
   }
   uint32_t outside = p->gradient->stops[p->gradient->count - 1].color;
+  /* A table takes about as long as a small glow without one. */
+  int table = to > from && p->gradient->kind == 1 && !p->gradient->repeating &&
+              p->gradient->space < CSS_GRADIENT_OKLAB && p->radius_x > 0 &&
+              p->radius_y > 0 && isfinite(x) && isfinite(y) &&
+              (ramp_matches(p) || (to - from >= 128 && ramp_make(p)));
+  if (table) {
+    radial_run(p, x, y, from, to, pixels);
+  }
   for (unsigned i = 0; i < count; i++) {
-    pixels[i] = i < from || i >= to ? outside : css_gradient_sample(p, x + i, y);
+    if (i < from || i >= to) {
+      pixels[i] = outside;
+    } else if (!table) {
+      pixels[i] = css_gradient_sample(p, x + i, y);
+    }
   }
 }
 
