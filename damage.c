@@ -577,7 +577,9 @@ int ui_damage_update(UiDamage *state, const App *a, AppClip *out) {
   memcpy(state->fade, a->fade, sizeof a->fade);
   memcpy(state->bar, a->bar, sizeof a->bar);
   if (state->picture) {
-    *out = full ? a->picture.box : app_clip_intersect(*out, a->picture.box);
+    AppClip box =
+        state->picture == 1 ? a->picture.box : a->panels[state->picture - 2].layer.box;
+    *out = full ? box : app_clip_intersect(*out, box);
     return out->w > 0 && out->h > 0;
   }
   if (full) {

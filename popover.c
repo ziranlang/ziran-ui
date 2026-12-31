@@ -39,6 +39,11 @@ int ui_popover_sync(PopoverState *state, DialogState *focus, Bundle *b) {
         changed = 1;
       }
     }
+    for (int j = 0; j < APP_PANELS; j++) {
+      if (!strcmp(state->panels[j].id, layer->id)) {
+        state->panels[j].serial = 0;
+      }
+    }
     free(layer->id);
     free(layer->restore);
     memmove(layer, layer + 1, (state->count - i) * sizeof *layer);
@@ -103,6 +108,8 @@ void ui_popover_layout(PopoverState *state, DialogState *focus, Bundle *b,
   /* Both the scene and platform editors use this boundary. A field in a
    * popover sits above its own surface, but below any higher popovers. */
   b->scene.picture = (AppPicture){0};
+  memset(b->scene.panels, 0, sizeof b->scene.panels);
+  int left = b->scene.w + 64;
   state->first_above_editor = 0;
   b->scene.editor.paint_after = b->scene.npaint;
   for (size_t i = 0; i < state->count; i++) {
@@ -124,15 +131,42 @@ void ui_popover_layout(PopoverState *state, DialogState *focus, Bundle *b,
     Node *node = &b->node[at];
     int picture = state->picture_id && node->popover_persistent &&
                   !strcmp(state->picture_id, layer->id);
+    int slot = -1;
+    if (node->popover_persistent) {
+      for (int j = 0; j < APP_PANELS; j++) {
+        if (state->panels[j].serial && !strcmp(state->panels[j].id, layer->id)) {
+          slot = j;
+          break;
+        }
+      }
+    }
     int from = b->scene.npaint;
-    if (picture) {
+    if (picture || slot >= 0) {
       /* Keep the main window interactive even under the detached layer. */
       node->popover_point = 1;
-      node->popover_x = b->scene.w + 64;
+      node->popover_x = left;
       node->popover_y = 0;
+    }
+    int w = b->scene.w, h = b->scene.h;
+    if (slot >= 0) {
+      b->scene.w = state->panels[slot].width + 16;
+      b->scene.h = state->panels[slot].height;
     }
     layer->maximum =
         bundle_layout_popover(b, at, anchor, &layer->scroll, document_scroll, target);
+    b->scene.w = w;
+    b->scene.h = h;
+    if (picture || slot >= 0) {
+      left += node->w + 64;
+    }
+    if (slot >= 0) {
+      AppPanel *panel = &b->scene.panels[slot];
+      panel->serial = state->panels[slot].serial;
+      panel->raise = state->panels[slot].raise;
+      strcpy(panel->title, state->panels[slot].title);
+      panel->layer =
+          (AppPicture){{node->popover_x, 0, node->w, node->h}, from, b->scene.npaint};
+    }
     if (picture && node->w > 0 && node->h > 0) {
       b->scene.picture =
           (AppPicture){{node->popover_x, 0, node->w, node->h}, from, b->scene.npaint};

@@ -9,6 +9,14 @@ typedef struct {
 
 typedef struct {
   PopoverLayer *layers;
+  unsigned next_serial;
+
+  struct {
+    char id[256], title[256];
+    unsigned serial, raise;
+    int width, height;
+  } panels[APP_PANELS];
+
   char *picture_id, *picture_handle;
   size_t count, first_above_editor;
 } PopoverState;
