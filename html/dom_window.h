@@ -28,8 +28,7 @@ static ZxValue window_access(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   }
   char name[64];
   member_name(args[1], name);
-  if ((cross_origin_window(r, doc) && (count == 3 || !token_in(cross_members, name))) ||
-      (!doc->has_storage_origin && token_in("localStorage sessionStorage", name))) {
+  if (cross_origin_window(r, doc) && (count == 3 || !token_in(cross_members, name))) {
     dom_exception(r, "SecurityError", "window origin does not permit access");
   }
   if (!strcmp(name, "closed")) {
@@ -305,8 +304,8 @@ static void create_window(ZxRuntime *r, Node *doc, ZxValue proxy, DocumentLoad *
   media_globals(r, fields);
   text_track_globals(r, fields);
   gpu_install(r, fields, doc);
-  init_storage(r, doc, fields, "localStorage");
-  init_storage(r, doc, fields, "sessionStorage");
+  init_storage(r, doc, fields, "localStorage", WINDOW_LOCAL_STORAGE);
+  init_storage(r, doc, fields, "sessionStorage", WINDOW_SESSION_STORAGE);
   for (size_t i = 0; i < fields.heap->length; i++) {
     ZxValue key = fields.heap->keys[i];
     if (key.heap->length && key.heap->text[0] <= 'Z') {

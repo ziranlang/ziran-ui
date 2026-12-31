@@ -47,7 +47,9 @@ enum {
   WINDOW_WEBGL2,
   WINDOW_GL_PRECISION,
   WINDOW_GL_OBJECTS,
-  WINDOW_CAPTURE_COUNT = WINDOW_GL_OBJECTS + WG_KINDS
+  WINDOW_LOCAL_STORAGE = WINDOW_GL_OBJECTS + WG_KINDS,
+  WINDOW_SESSION_STORAGE,
+  WINDOW_CAPTURE_COUNT
 };
 
 static ZxValue webgl_object_type(ZxRuntime *r, ZxValue realm, int kind) {
@@ -877,7 +879,12 @@ static ZxValue webgl_call(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t 
     dom_gl.BlendFunc(a[0], a[1]);
     break;
   case W_ACTIVE_TEXTURE:
-    dom_gl.ActiveTexture(a[0]);
+    /* Reject invalid units before the driver can change the current selection. */
+    if ((GLenum)a[0] - GL_TEXTURE0 >= (GLuint)d->texture_units) {
+      webgl_error(d, GL_INVALID_ENUM);
+    } else {
+      dom_gl.ActiveTexture(a[0]);
+    }
     break;
   case W_HINT:
     if (a[0] != GL_GENERATE_MIPMAP_HINT &&

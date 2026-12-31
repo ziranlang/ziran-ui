@@ -12,8 +12,7 @@ static void storage_notify(ZxRuntime *r, Node *doc, ZxValue fn, ZxValue key,
     return;
   }
   if (doc != source && !doc->opaque_origin) {
-    ZxValue fields = doc->window.heap->items[0].heap->items[1];
-    ZxValue area = zx_get(r, fields, args[3]);
+    ZxValue area = doc->window.heap->items[0].heap->items[(int)args[3].number];
     if (area.type == ZX_USERDATA && area.heap->userdata_class == &web_storage_class &&
         area.heap->items[0].heap->items[0].heap == args[0].heap) {
       ZxValue e = new_event(r, "StorageEvent", "storage");
@@ -179,7 +178,26 @@ static ZxValue storage_access(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   return method.type == ZX_VOID ? zx_get(r, data, key) : method;
 }
 
-static void init_storage(ZxRuntime *r, Node *doc, ZxValue fields, const char *name) {
+/* Inspecting a Window descriptor must not invoke its storage getter. Check
+ * the receiving window even when the getter was borrowed from another realm. */
+static ZxValue window_storage(ZxRuntime *r, ZxValue fn, const ZxValue *args,
+                              size_t count) {
+  (void)fn;
+  (void)count;
+  ZxValue self = args[1].heap->items[0];
+  if (self.type != ZX_USERDATA || self.heap->userdata_class != &window_proxy_class) {
+    dom_exception(r, "TypeError", "Illegal invocation");
+  }
+  ZxValue *slots = self.heap->items[0].heap->items;
+  Node *doc = unwrap(slots[0]);
+  if (cross_origin_window(r, doc) || !doc->has_storage_origin) {
+    dom_exception(r, "SecurityError", "window origin does not permit access");
+  }
+  return slots[(int)args[0].number];
+}
+
+static void init_storage(ZxRuntime *r, Node *doc, ZxValue fields, const char *name,
+                         int slot) {
   /* The Storage interface exists even when its window getters must throw. */
   ZxValue proto = class_prototype(r, fields, "Storage");
   if (proto.type != ZX_OBJECT) {
@@ -191,15 +209,22 @@ static void init_storage(ZxRuntime *r, Node *doc, ZxValue fields, const char *na
     }
     webidl_accessor(r, proto, "length", storage_member, zx_utf8(r, "length"));
   }
+  ZxValue accessor = doc->window.heap->items[0];
+  ZxValue desc = zx_object(r, NULL, NULL, 0);
+  char title[48];
+  snprintf(title, sizeof title, "get %s", name);
+  put(r, desc, "get", receiver_function(r, window_storage, zx_number(slot), title, 0));
+  put(r, desc, "enumerable", zx_boolean(1));
+  put(r, desc, "configurable", zx_boolean(1));
+  define_accessor(r, accessor, zx_utf8(r, name), desc, 0, 0);
   if (!doc->has_storage_origin) {
-    put(r, fields, name, zx_void());
     return;
   }
   ZxValue shared = zx_void();
   if (!doc->isolated && doc->frame.type == ZX_USERDATA) {
     Node *owner = tree_root(unwrap(doc->frame));
     if (!owner->isolated && owner->has_storage_origin) {
-      ZxValue parent_store = field(r, owner->window, name);
+      ZxValue parent_store = owner->window.heap->items[0].heap->items[slot];
       if (parent_store.type == ZX_USERDATA &&
           parent_store.heap->userdata_class == &web_storage_class) {
         shared = parent_store.heap->items[0].heap->items[0];
@@ -210,9 +235,9 @@ static void init_storage(ZxRuntime *r, Node *doc, ZxValue fields, const char *na
     ZxValue values = zx_object(r, NULL, NULL, 0);
     shared = zx_array(r, &values, 1);
   }
-  ZxValue captures[] = {shared, proto, doc->self, zx_utf8(r, name)};
+  ZxValue captures[] = {shared, proto, doc->self, zx_number(slot)};
   ZxValue area = zx_userdata(r, &web_storage_class, NULL,
                              zx_native_closure(r, storage_access, captures, 4));
   link_parent(r, area, proto);
-  put(r, fields, name, area);
+  accessor.heap->items[slot] = area;
 }

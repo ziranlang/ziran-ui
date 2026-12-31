@@ -158,7 +158,7 @@ typedef struct {
   uint64_t enabled;
   int width, height, lost, dirty, p3, unpack_p3;
   GLint colors, max_layers, max_views, native_views;
-  GLint attribute_count;
+  GLint attribute_count, texture_units;
   int *attribute_kinds;
   /* GLES integer queries can clamp unsigned masks at INT_MAX. Keep the
    * original bits for WebGL queries and for restoring state after resize. */
@@ -254,6 +254,7 @@ static int webgl_resize(WebGLDevice *d, int width, int height) {
         d->max_views = d->max_layers >= 2 ? 2 : 0;
       }
     }
+    dom_gl.GetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, &d->texture_units);
     dom_gl.GetIntegerv(GL_MAX_VERTEX_ATTRIBS, &d->attribute_count);
     if (d->attribute_count <= 0 ||
         !(d->attribute_kinds =
