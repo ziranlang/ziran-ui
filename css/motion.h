@@ -74,9 +74,13 @@ typedef struct {
 typedef struct {
   double number;
   unsigned char mode, specified;
+  /* transform: the matrix a..f, then the translate percentages of Style. */
+  float matrix[10];
+  /* box-shadow: every layer, inset ones included. */
+  BoxShadows shadows;
 } CssMotionValue;
 
-enum { CSS_MOTION_PROPERTIES = 31 };
+enum { CSS_MOTION_PROPERTIES = 33 };
 
 uint64_t css_motion_properties(const char *);
 CssMotionValue css_motion_get(const Style *, unsigned);
