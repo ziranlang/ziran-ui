@@ -1014,25 +1014,38 @@ static int even_edge(const CssBorderPaint *b, int side) {
   return b->style[side] != CSS_BORDER_DASHED && b->style[side] != CSS_BORDER_DOTTED;
 }
 
-/* Reflect only when the quarter-pixel samples see exactly the same geometry
- * on both sides. At these sizes, multiples of 1/256 survive subtraction from
- * the opposite edge in float, including at the inner border. */
+/* Snapping the box to the display can leave two corners slightly past
+ * the center. They must not overlap at any quarter-pixel sample. */
 static int symmetric_box(const Edge *edge) {
   const AppRect *r = edge->rect;
   const CssBorderPaint *b = &r->css_box;
-  float radius = b->radius[0], width = b->width[0];
-  if (!edge->round || edge->clips || r->w > 4096 || r->h > 4096 ||
-      !(radius > 0 && width >= 0) || 2 * fmaxf(radius, width) > fminf(r->w, r->h) ||
-      radius * 256 != floorf(radius * 256) || width * 256 != floorf(width * 256)) {
+  float radius = b->radius[0], width = b->width[0], clip = b->background.clip[0];
+  float short_side = fminf(r->w, r->h);
+  if (!edge->round || r->w > 4096 || r->h > 4096 ||
+      !(radius > 0 && width >= 0 && clip >= 0) || 2 * radius > short_side + .5f ||
+      2 * fmaxf(width, clip) > short_side || width * 256 != floorf(width * 256) ||
+      clip * 256 != floorf(clip * 256)) {
     return 0;
   }
   for (int i = 0; i < 4; i++) {
     if (b->radius[2 * i] != radius || b->width[i] != width ||
+        b->background.clip[i] != clip ||
         (width && (b->style[i] != CSS_BORDER_SOLID || b->color[i] != b->color[0]))) {
       return 0;
     }
   }
   return 1;
+}
+
+/* A scaled radius may lose precision when subtracted from the far edge of
+ * a wide button, yet still be exact along its height. Test the same float
+ * subtractions as cover() for the outer, inner and background curves. */
+static int exact_axis(const Edge *edge, float size) {
+  const CssBorderPaint *b = &edge->rect->css_box;
+  float inner = size - 2 * b->width[0], clipped = size - 2 * b->background.clip[0];
+  return size - (size - b->radius[0]) == b->radius[0] &&
+         inner - (inner - edge->inner[0]) == edge->inner[0] &&
+         clipped - (clipped - edge->clipped[0]) == edge->clipped[0];
 }
 
 static void reflect_row(uint32_t *line, unsigned width) {
@@ -1147,10 +1160,10 @@ int css_border_raster(const AppRect *r, int x, int y, unsigned w, unsigned h,
       (double)x + w <= r->w && (double)y + h <= r->h &&
       (w == (unsigned)r->w || h == (unsigned)r->h) && symmetric_box(&edge)) {
     /* A tile may span just one axis of a large box. Keep the center once. */
-    if (w == (unsigned)r->w) {
+    if (w == (unsigned)r->w && exact_axis(&edge, r->w)) {
       w = (w + 1) / 2;
     }
-    if (h == (unsigned)r->h) {
+    if (h == (unsigned)r->h && exact_axis(&edge, r->h)) {
       h = (h + 1) / 2;
     }
   }

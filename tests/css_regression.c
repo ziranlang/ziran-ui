@@ -124,12 +124,16 @@ static void round_boxes(void) {
   enum { stride = 65, rows = 54 };
 
   uint32_t ref[rows * stride], pixels[rows * stride];
-  for (int n = 0; n < 8; n++) {
-    int w = n == 0 ? 13 : 60 + (n & 1), h = 51 + (n & 2);
+  for (int n = 0; n < 11; n++) {
+    int w = n == 0 ? 13 : 60 + (n & 1), h = 51 + ((n >> 1) & 1);
     AppRect r = {.w = w, .h = h, .color = 0x804288cc};
     CssBorderPaint *b = &r.css_box;
     for (int i = 0; i < 4; i++) {
       b->radius[2 * i] = b->radius[2 * i + 1] = n == 0 ? 6.5f : 23.75f;
+      if (n >= 8) {
+        b->radius[2 * i] = b->radius[2 * i + 1] = n == 8 ? 25.56f : 24.12345f;
+        b->background.clip[i] = n == 10 ? 2 : 0;
+      }
       b->shape[i] = 1;
       b->width[i] = n == 1 ? 0 : 1.75f;
       b->style[i] = CSS_BORDER_SOLID;
