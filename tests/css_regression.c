@@ -1,3 +1,5 @@
+#include "../../app.h"
+#include "../css/border.h"
 #include "../css/gradient.h"
 #include "../css/grid.h"
 #include "../css/motion.h"
@@ -116,7 +118,54 @@ static void motion(void) {
   assert(a.shadows.layers[0].color == 0x80ff0000);
 }
 
+/* A tile split on both axes evaluates all four edges independently. Check
+ * complete boxes and strips against it, including untouched stride padding. */
+static void round_boxes(void) {
+  enum { stride = 65, rows = 54 };
+
+  uint32_t ref[rows * stride], pixels[rows * stride];
+  for (int n = 0; n < 8; n++) {
+    int w = n == 0 ? 13 : 60 + (n & 1), h = 51 + (n & 2);
+    AppRect r = {.w = w, .h = h, .color = 0x804288cc};
+    CssBorderPaint *b = &r.css_box;
+    for (int i = 0; i < 4; i++) {
+      b->radius[2 * i] = b->radius[2 * i + 1] = n == 0 ? 6.5f : 23.75f;
+      b->shape[i] = 1;
+      b->width[i] = n == 1 ? 0 : 1.75f;
+      b->style[i] = CSS_BORDER_SOLID;
+      b->color[i] = 0xbbaabbcc;
+    }
+    if (n == 4) {
+      b->color[1] = 0xff223344;
+    } else if (n == 5) {
+      b->radius[4] = b->radius[5] = 7;
+    } else if (n == 6) {
+      b->background.clip[2] = 5;
+    } else if (n == 7) {
+      b->style[3] = CSS_BORDER_DOTTED;
+    }
+    for (int premul = 0; premul <= 1; premul++) {
+      for (int split = 3; split >= 0; split--) {
+        memset(pixels, 0x5a, sizeof pixels);
+        int dx = split & 1 ? w / 2 + 1 : w, dy = split & 2 ? h / 2 + 1 : h;
+        for (int y = 0; y < h; y += dy) {
+          for (int x = 0; x < w; x += dx) {
+            assert(css_border_raster(&r, x, y, x ? w - x : dx, y ? h - y : dy,
+                                     pixels + y * stride + x, stride, premul));
+          }
+        }
+        if (split == 3) {
+          memcpy(ref, pixels, sizeof pixels);
+        } else {
+          assert(!memcmp(ref, pixels, sizeof pixels));
+        }
+      }
+    }
+  }
+}
+
 int main(void) {
+  round_boxes();
   named_areas();
   colors();
   glow();

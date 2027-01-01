@@ -1014,6 +1014,49 @@ static int even_edge(const CssBorderPaint *b, int side) {
   return b->style[side] != CSS_BORDER_DASHED && b->style[side] != CSS_BORDER_DOTTED;
 }
 
+/* Reflect only when the quarter-pixel samples see exactly the same geometry
+ * on both sides. At these sizes, multiples of 1/256 survive subtraction from
+ * the opposite edge in float, including at the inner border. */
+static int symmetric_box(const Edge *edge) {
+  const AppRect *r = edge->rect;
+  const CssBorderPaint *b = &r->css_box;
+  float radius = b->radius[0], width = b->width[0];
+  if (!edge->round || edge->clips || r->w > 4096 || r->h > 4096 ||
+      !(radius > 0 && width >= 0) || 2 * fmaxf(radius, width) > fminf(r->w, r->h) ||
+      radius * 256 != floorf(radius * 256) || width * 256 != floorf(width * 256)) {
+    return 0;
+  }
+  for (int i = 0; i < 4; i++) {
+    if (b->radius[2 * i] != radius || b->width[i] != width ||
+        (width && (b->style[i] != CSS_BORDER_SOLID || b->color[i] != b->color[0]))) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+static void reflect_row(uint32_t *line, unsigned width) {
+  unsigned i = 0;
+#if defined(__ANDROID__) && defined(__arm__) && defined(__ARM_NEON)
+  /* Reverse pairs of pixels, then exchange the four pairs. The two halves
+   * never overlap and neither pointer needs vector alignment. */
+  for (; i + 8 <= width / 2; i += 8) {
+    __asm__ volatile("vld1.32 {d0-d3}, [%0]\n\t"
+                     "vrev64.32 q0, q0\n\t"
+                     "vrev64.32 q1, q1\n\t"
+                     "vswp d0, d3\n\t"
+                     "vswp d1, d2\n\t"
+                     "vst1.32 {d0-d3}, [%1]"
+                     :
+                     : "r"(line + i), "r"(line + width - i - 8)
+                     : "q0", "q1", "memory");
+  }
+#endif
+  for (; i < width / 2; i++) {
+    line[width - 1 - i] = line[i];
+  }
+}
+
 int css_border_raster(const AppRect *r, int x, int y, unsigned w, unsigned h,
                       uint32_t *pixels, unsigned stride, int premultiplied) {
   if (!r || !pixels || stride < w || w > 4096 || h > 4096 || r->w <= 0 || r->h <= 0) {
@@ -1097,6 +1140,18 @@ int css_border_raster(const AppRect *r, int x, int y, unsigned w, unsigned h,
     css_background_row(bgpaint, &gradient, x + .5, y + .5, w, across);
     for (unsigned col = 0; col < w; col++) {
       across[col] = over(across[col], background);
+    }
+  }
+  unsigned tile_w = w, tile_h = h;
+  if (!has_gradient && !shadows.count && w && h && x >= 0 && y >= 0 &&
+      (double)x + w <= r->w && (double)y + h <= r->h &&
+      (w == (unsigned)r->w || h == (unsigned)r->h) && symmetric_box(&edge)) {
+    /* A tile may span just one axis of a large box. Keep the center once. */
+    if (w == (unsigned)r->w) {
+      w = (w + 1) / 2;
+    }
+    if (h == (unsigned)r->h) {
+      h = (h + 1) / 2;
     }
   }
   int repeat_row = across && !shadows.count && even_edge(b, 1) && even_edge(b, 3);
@@ -1187,6 +1242,13 @@ int css_border_raster(const AppRect *r, int x, int y, unsigned w, unsigned h,
     for (unsigned col = left; col < right; col++) {
       line[col] = fill;
     }
+    if (w != tile_w) {
+      reflect_row(line, tile_w);
+    }
+  }
+  for (unsigned row = h; row < tile_h; row++) {
+    memcpy(pixels + (size_t)row * stride, pixels + (size_t)(tile_h - 1 - row) * stride,
+           tile_w * sizeof *pixels);
   }
   inset_close(&shadows);
   return 1;
