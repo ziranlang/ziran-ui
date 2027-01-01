@@ -159,7 +159,7 @@ static ZxValue post_message(ZxRuntime *r, ZxValue fn, const ZxValue *args,
       transfer = args[1];
     }
   }
-  ZxValue seen = zx_array(r, NULL, 0), data = clone_item(r, args[0], seen, 0, 0);
+  ZxValue seen = zx_array(r, NULL, 0), data = clone_item(r, args[0], seen, 0, CLONE_HERE);
   int readable = same_cluster(from, receiver) || !shares_memory(r, seen);
   ZxValue ports = transfer_ports(r, transfer, sender, receiver);
   /* The event is an object of the receiving window. */

@@ -77,7 +77,7 @@ static int send_source_handles(WorkerRealm *w, ZxValue message, ZxValue transfer
   }
   validate_transfers(r, buffers);
   size_t count = handles.heap->length;
-  ZxValue data = clone_item(r, message, handles, 0, 0);
+  ZxValue data = clone_item(r, message, handles, 0, CLONE_PACKED);
   HeldHeap held = hold_heap(owner);
   ZxValue seen = zx_array(owner, NULL, 0);
   ZxValue prototype =
@@ -93,7 +93,7 @@ static int send_source_handles(WorkerRealm *w, ZxValue message, ZxValue transfer
     slots[2] = zx_boolean(1);
   }
   ZxValue event = new_event(owner, "MessageEvent", "message");
-  set_part(owner, event, "data", clone_item(owner, data, seen, 0, 1));
+  set_part(owner, event, "data", clone_item(owner, data, seen, 0, CLONE_ACROSS));
   seen.heap->length = 0;
   detach_transfers(buffers);
   send_worker_event(w, w->clients.heap->items[0], event);

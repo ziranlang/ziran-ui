@@ -88,7 +88,7 @@ static WorkerRealm *worker_realm(ZxRuntime *r, ZxValue source, ZxValue url,
 
 static ZxValue worker_message(ZxRuntime *to, ZxValue value, int *shares) {
   ZxValue seen = zx_array(to, NULL, 0);
-  ZxValue copy = clone_item(to, value, seen, 0, 1);
+  ZxValue copy = clone_item(to, value, seen, 0, CLONE_ACROSS);
   if (shares) {
     *shares = shares_memory(to, seen);
   }
@@ -99,6 +99,11 @@ static ZxValue worker_message(ZxRuntime *to, ZxValue value, int *shares) {
 
 static ZxValue worker_copy(ZxRuntime *to, ZxValue value) {
   return worker_message(to, value, NULL);
+}
+
+/* VALUE of R as data that another runtime can copy. */
+static ZxValue worker_pack(ZxRuntime *r, ZxValue value) {
+  return clone_item(r, value, zx_array(r, NULL, 0), 0, CLONE_PACKED);
 }
 
 /* The classes of errors in the order of their builtins. */
@@ -188,7 +193,7 @@ static ZxValue worker_serialize(ZxRuntime *r, const ZxValue *args, size_t count,
   }
   validate_transfers(r, transfer);
   ZxValue seen = zx_array(r, NULL, 0);
-  ZxValue message = clone_item(r, args[0], seen, 0, 0);
+  ZxValue message = clone_item(r, args[0], seen, 0, CLONE_PACKED);
   if (shares) {
     *shares = shares_memory(r, seen);
   }
@@ -284,7 +289,7 @@ static ZxValue relay_port(ZxRuntime *r, ZxValue fn, const ZxValue *args, size_t 
   ZxRuntime *to = inbound ? &w->runtime : w->owner;
   ZxValue peer = (inbound ? w->ports : w->endpoints).heap->items[i];
   int shares;
-  ZxValue data = worker_message(to, field(r, args[0], "data"), &shares);
+  ZxValue data = worker_message(to, worker_pack(r, field(r, args[0], "data")), &shares);
   if (shares && w->shared) { /* A shared worker is an agent cluster of its own. */
     ZxValue endpoint = peer.heap->items[0].heap->items[0];
     ZxValue receiver = endpoint.heap->items[PORT_PEER];

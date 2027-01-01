@@ -1,10 +1,12 @@
+#include "dom_clone.h"
+
 static ZxValue copy_peer_frame(ZxRuntime *, ZxValue, ZxValue, unsigned, int);
 
 /* Preserve cycles and shared references in structured data. Host objects
  * require explicit serialization support and cannot be copied by reference. */
 static ZxValue clone_item(ZxRuntime *r, ZxValue source, ZxValue seen, unsigned depth,
-                          int copy_strings) {
-  if (copy_strings && source.type == ZX_STRING) {
+                          int mode) {
+  if (mode == CLONE_ACROSS && source.type == ZX_STRING) {
     return zx_string(r, source.heap->text, source.heap->length);
   }
   if (source.type == ZX_STRING || source.type == ZX_NUMBER ||
@@ -19,6 +21,10 @@ static ZxValue clone_item(ZxRuntime *r, ZxValue source, ZxValue seen, unsigned d
   if (depth > 512) {
     zx_error("structured data too deeply nested");
   }
+  ZxValue special = clone_special(r, source, seen, depth, mode);
+  if (special.type != ZX_VOID) {
+    return special;
+  }
   int kind = zx_collection_kind(source);
   if (kind == ZX_BUILTIN_MAP || kind == ZX_BUILTIN_SET) {
     ZxValue copy = zx_collection_new(r, kind);
@@ -27,10 +33,10 @@ static ZxValue clone_item(ZxRuntime *r, ZxValue source, ZxValue seen, unsigned d
     size_t cursor = 0;
     ZxValue key, value;
     while (zx_collection_next(source, &cursor, &key, &value)) {
-      ZxValue cloned_key = clone_item(r, key, seen, depth + 1, copy_strings);
+      ZxValue cloned_key = clone_item(r, key, seen, depth + 1, mode);
       ZxValue cloned_value = kind == ZX_BUILTIN_SET
                                  ? cloned_key
-                                 : clone_item(r, value, seen, depth + 1, copy_strings);
+                                 : clone_item(r, value, seen, depth + 1, mode);
       zx_collection_insert(copy, cloned_key, cloned_value);
     }
     return copy;
@@ -40,8 +46,7 @@ static ZxValue clone_item(ZxRuntime *r, ZxValue source, ZxValue seen, unsigned d
     ZxValue copy =
         storage.type == ZX_VOID
             ? zx_buffer_copy(r, source)
-            : zx_copy_view(r, source,
-                           clone_item(r, storage, seen, depth + 1, copy_strings));
+            : zx_copy_view(r, source, clone_item(r, storage, seen, depth + 1, mode));
     if (copy.type == ZX_VOID) {
       dom_exception(r, "DataCloneError", "unsupported or detached host object");
     }
@@ -49,7 +54,7 @@ static ZxValue clone_item(ZxRuntime *r, ZxValue source, ZxValue seen, unsigned d
     push(r, seen, copy);
     return copy;
   }
-  ZxValue frame = copy_peer_frame(r, source, seen, depth, copy_strings);
+  ZxValue frame = copy_peer_frame(r, source, seen, depth, mode);
   if (frame.type != ZX_VOID) {
     push(r, seen, source);
     push(r, seen, frame);
@@ -62,22 +67,25 @@ static ZxValue clone_item(ZxRuntime *r, ZxValue source, ZxValue seen, unsigned d
       source.type == ZX_ARRAY ? zx_array(r, NULL, 0) : zx_object(r, NULL, NULL, 0);
   push(r, seen, source);
   push(r, seen, copy);
-  if (!zx_copy_state(r, source, copy)) {
+  /* A state names classes of its own runtime. */
+  ZxValue state = mode == CLONE_ACROSS && source.heap->data
+                      ? zx_call(r, zx_builtin(r, ZX_BUILTIN_STATE_NAME), &source, 1)
+                      : zx_void();
+  if (state.type != ZX_VOID || !zx_copy_state(r, source, copy)) {
     dom_exception(r, "DataCloneError", "value is not serializable");
   }
   for (size_t i = 0; i < source.heap->length; i++) {
     ZxValue key = source.type == ZX_ARRAY ? zx_number((double)i) : source.heap->keys[i];
-    if (copy_strings && key.type == ZX_STRING) {
+    if (mode == CLONE_ACROSS && key.type == ZX_STRING) {
       key = zx_string(r, key.heap->text, key.heap->length);
     }
-    zx_set(r, copy, key,
-           clone_item(r, source.heap->items[i], seen, depth + 1, copy_strings));
+    zx_set(r, copy, key, clone_item(r, source.heap->items[i], seen, depth + 1, mode));
   }
   return copy;
 }
 
 static ZxValue clone_value(ZxRuntime *r, ZxValue source) {
-  return clone_item(r, source, zx_array(r, NULL, 0), 0, 0);
+  return clone_item(r, source, zx_array(r, NULL, 0), 0, CLONE_HERE);
 }
 
 static void validate_transfers(ZxRuntime *r, ZxValue list) {

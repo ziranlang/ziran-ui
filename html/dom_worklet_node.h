@@ -251,7 +251,7 @@ static void worklet_unit(ZxRuntime *r, OfflineContext *ctx, AudioUnit *u,
   ZxValue instance = zx_object(child, NULL, NULL, 0);
   u->block = (unsigned)instances.heap->length;
   push(child, instances, instance);
-  put(child, instance, "options", worker_copy(child, copy));
+  put(child, instance, "options", worker_copy(child, worker_pack(r, copy)));
   put(child, instance, "port", connect_worker(w, index, peer));
   ZxValue call[] = {name.type == ZX_VOID ? name : worker_copy(child, name), instance},
           result;

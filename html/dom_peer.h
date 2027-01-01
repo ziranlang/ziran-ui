@@ -288,7 +288,7 @@ static ZxValue relay_transform(ZxRuntime *r, ZxValue fn, const ZxValue *args,
   ZxValue live[] = {zx_array(owner, NULL, 0), zx_void()};
   HeldHeap held = hold_heap(owner);
   for (size_t i = 0; i < count; i++) {
-    push(owner, live[0], worker_copy(owner, args[i]));
+    push(owner, live[0], worker_copy(owner, worker_pack(r, args[i])));
   }
   ZxValue call = w->relays.heap->items[(size_t)fn.heap->items[0].number];
   zx_protected_call(owner, call, live[0].heap->items, count, &live[1]);
@@ -313,7 +313,7 @@ static ZxValue start_relay(WorkerRealm *w, const char *name, ZxValue options,
     all = zx_array(child, NULL, 0);
     put(child, page->self, "[[transforms]]", all);
   }
-  ZxValue call[] = {w->scope, worker_copy(child, options),
+  ZxValue call[] = {w->scope, worker_copy(child, worker_pack(r, options)),
                     zx_native_closure(child, relay_transform, &place, 1)};
   int done =
       zx_protected_call(child, library_value(child, page, name), call, 3, &result);
@@ -370,7 +370,7 @@ static ZxValue send_to_transform(ZxRuntime *r, const ZxValue *args) {
   ZxRuntime *child = &w->runtime;
   HeldHeap held = hold_heap(child);
   ZxValue all = field(child, worker_page(child)->self, "[[transforms]]");
-  ZxValue frame = worker_copy(child, args[2]), result;
+  ZxValue frame = worker_copy(child, worker_pack(r, args[2])), result;
   int done = zx_protected_call(child, all.heap->items[(size_t)args[1].number], &frame,
                                1, &result);
   release_heap(child, held);
