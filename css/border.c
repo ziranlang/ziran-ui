@@ -630,6 +630,17 @@ static float cover(float x, float y, float w, float h, const float r[8],
     if (dx > 0 && dy > 0 && rx > 0 && ry > 0 && shape[c] < 24) {
       float u = dx / rx, v = dy / ry, e = shape[c] == 1 ? 2 : exp2f(shape[c]);
       float f = e == 2 ? u * u + v * v : powf(u, e) + powf(v, e);
+      if (e == 2) {
+        /* Most points are clearly outside or inside. Their distance needs no root. The
+         * factor is a little over a quarter, so rounding cannot change the result. */
+        float a = u / rx, b = v / ry, far = (f - 1) * (f - 1);
+        if (far > .251f * (a * a + b * b)) {
+          if (f > 1) {
+            return 0;
+          }
+          continue;
+        }
+      }
       float slope = e == 2 ? 2 * hypotf(u / rx, v / ry)
                            : e * hypotf(powf(u, e - 1) / rx, powf(v, e - 1) / ry);
       if (slope > 0 && slope < 1e30f) {
@@ -638,6 +649,11 @@ static float cover(float x, float y, float w, float h, const float r[8],
     }
   }
   return fminf(1, fmaxf(0, .5f - 2 * d));
+}
+
+/* PART of a sample, 0 to 1, in whole 64ths, as lroundf() gives them. */
+static unsigned in_64ths(float part) {
+  return (unsigned)((double)(part * 64) + .5);
 }
 
 /* Adds COLOR to SUMS for WEIGHT 64ths of a sample. */
@@ -676,6 +692,9 @@ static uint32_t covered_pixel(uint32_t color, int premultiplied) {
 
 /* The color G above the color BG, both with their alpha in the high byte. */
 static uint32_t over(uint32_t g, uint32_t bg) {
+  if (g >> 24 == 255 || (g >> 24 && !(bg >> 24))) {
+    return g;
+  }
   unsigned a = g >> 24, ba = bg >> 24, oa = a + ba * (255 - a) / 255;
   uint32_t mixed = oa << 24;
   for (int shift = 0; shift <= 16; shift += 8) {
@@ -852,6 +871,8 @@ typedef struct {
   const AppRect *rect;
   float clipped[8], inner[8];
   int premultiplied;
+  int round;       /* whether every corner is part of a circle */
+  int clips;       /* whether the background ends inside the box */
   uint32_t inset;  /* what the inset shadows add to this pixel */
   MiddleLine line; /* of a rounded box, with length 0 for a square one */
 } Edge;
@@ -879,6 +900,12 @@ static uint32_t edge_pixel(const Edge *e, int x, int y, uint32_t bg, int *interi
   const CssBorderPaint *b = &r->css_box;
   const CssBackgroundPaint *bgpaint = &b->background;
   *interior = 0;
+  /* Nothing of the pixel is in the box when its sample nearest the middle is not. */
+  if (e->round &&
+      !cover(x + (2 * x < r->w ? .75f : .25f), y + (2 * y < r->h ? .75f : .25f), r->w,
+             r->h, b->radius, b->shape)) {
+    return 0;
+  }
   unsigned sums[4] = {0};
   for (int sy = 0; sy < 2; sy++) {
     for (int sx = 0; sx < 2; sx++) {
@@ -887,17 +914,18 @@ static uint32_t edge_pixel(const Edge *e, int x, int y, uint32_t bg, int *interi
       if (!outer) {
         continue;
       }
-      float fill = fminf(outer, cover(px - bgpaint->clip[3], py - bgpaint->clip[0],
-                                      r->w - bgpaint->clip[1] - bgpaint->clip[3],
-                                      r->h - bgpaint->clip[0] - bgpaint->clip[2],
-                                      e->clipped, b->shape));
+      float fill =
+          !e->clips ? outer
+                    : fminf(outer, cover(px - bgpaint->clip[3], py - bgpaint->clip[0],
+                                         r->w - bgpaint->clip[1] - bgpaint->clip[3],
+                                         r->h - bgpaint->clip[0] - bgpaint->clip[2],
+                                         e->clipped, b->shape));
       float hole =
           fminf(outer, cover(px - b->width[3], py - b->width[0],
                              r->w - b->width[1] - b->width[3],
                              r->h - b->width[0] - b->width[2], e->inner, b->shape));
       /* The sample's part on the border, then the part inside it. */
-      unsigned part = (unsigned)lroundf((outer - hole) * 64),
-               whole = (unsigned)lroundf(outer * 64);
+      unsigned part = in_64ths(outer - hole), whole = in_64ths(outer);
       uint32_t color = fill >= outer ? bg : 0;
       if (part) {
         float distances[] = {py, r->w - px, r->h - py, px};
@@ -948,7 +976,7 @@ static uint32_t edge_pixel(const Edge *e, int x, int y, uint32_t bg, int *interi
       }
       if (whole > part) {
         /* The background shows where its clip covers the hole. */
-        unsigned shown = (unsigned)lroundf(fminf(hole, fill) * 64);
+        unsigned shown = in_64ths(fminf(hole, fill));
         shown = shown < whole - part ? shown : whole - part;
         *interior += hole == 1 && fill == 1;
         add(sums, e->inset >> 24 ? over(e->inset, bg) : bg, shown);
@@ -1032,10 +1060,12 @@ int css_border_raster(const AppRect *r, int x, int y, unsigned w, unsigned h,
                  (repeat == 0 || repeat == 2 ||
                   (first >= 0 && first + w - 1 < bgpaint->size[0] &&
                    (repeat != 3 || bgpaint->area[0] < 2 * bgpaint->size[0])));
-  Edge edge = {.rect = r, .premultiplied = premultiplied};
+  Edge edge = {.rect = r, .premultiplied = premultiplied, .round = 1};
   for (int i = 0; i < 4; i++) {
+    edge.round &= b->shape[i] == 1 && b->radius[2 * i] == b->radius[2 * i + 1];
     edge.clipped[2 * i] =
         fmaxf(0, b->radius[2 * i] - bgpaint->clip[i == 0 || i == 3 ? 3 : 1]);
+    edge.clips |= bgpaint->clip[i] != 0;
     edge.clipped[2 * i + 1] =
         fmaxf(0, b->radius[2 * i + 1] - bgpaint->clip[i < 2 ? 0 : 2]);
   }
