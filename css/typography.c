@@ -23,6 +23,40 @@ int css_text_wrap(const char *p, const char *v, Style *s, const Style *parent) {
   return 1;
 }
 
+int css_paragraph(const char *p, const char *v, Style *s) {
+  static const struct {
+    const char *word;
+    unsigned char bits;
+  } words[] = {{"on", 0},
+               {"bare", PARAGRAPH_BARE},
+               {"simple", PARAGRAPH_SIMPLE},
+               {"hyphens", PARAGRAPH_HYPHENS},
+               {"all-hyphens", PARAGRAPH_HYPHENS_FULL},
+               {"head", PARAGRAPH_HEAD},
+               {"middle", PARAGRAPH_MIDDLE}};
+
+  if (*p != '-' || strcasecmp(p, "-zx-paragraph")) {
+    return 0;
+  }
+  unsigned char bits = 0;
+  while (*v) {
+    const size_t length = strcspn(v, " ");
+    size_t i = 0;
+    while (i < sizeof words / sizeof *words &&
+           (strlen(words[i].word) != length || strncasecmp(v, words[i].word, length))) {
+      i++;
+    }
+    if (i == sizeof words / sizeof *words) {
+      return -1;
+    }
+    bits |= PARAGRAPH_ON | words[i].bits;
+    v += length;
+    v += strspn(v, " ");
+  }
+  s->paragraph = bits;
+  return 1;
+}
+
 /* Both ways to clamp lines set the same values, so the later one counts. */
 int css_clamp_property(const char *p, const char *v, Style *s, const Style *parent) {
   static const Style initial;

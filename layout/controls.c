@@ -139,8 +139,7 @@ void layout_field_contents(Bundle *b, int index, const char *value, int *width,
   const int wide = text_layout_row_width(&text, 0);
   *width = padding[1] + padding[3] + (multiline || wide < room ? room : wide);
   *height = padding[0] + padding[2] + around_y +
-            layout_line_height(style, font.size, font.font, font.weight, font.italic) +
-            ((int)text.count - 1) * layout_field_line(style, font);
+            layout_field_lines(style, font, (int)text.count);
   text_layout_dispose(&text);
   free(rich.items);
 }
@@ -494,8 +493,7 @@ int layout_input(Bundle *b, int idx, const LayoutBox *box) {
   int text_h = line * lines;
   if (st->field_sizing && !((st->flags & STYLE_LINE_HEIGHT) && st->line_height >= 0)) {
     /* The lines stand as close as they are drawn. */
-    text_h = line + (lines - 1) * layout_field_line(
-                                      st, (TextFont){font, size, weight, italic, 0});
+    text_h = layout_field_lines(st, (TextFont){font, size, weight, italic, 0}, lines);
   }
   int ih = layout_limit_height(st, fixed_h ? fixed_h : text_h + pt + pb, edges_y);
   const SemAttr *val = NULL;

@@ -129,10 +129,12 @@ void layout_text_runs(Bundle *b, int index, size_t start, size_t end,
                       void (*take)(void *, const LayoutTextRun *), void *context);
 
 /* A line of an element's text as it stands on the screen, from the corner of the
- * element. ASCENT and DESCENT are those of its largest font, which has SIZE. */
+ * element. ASCENT and DESCENT are those of its largest font, which has SIZE, or how far
+ * the line itself reaches from its BASELINE in a paragraph of Android. */
 typedef struct {
-  int x, y, width, height, ascent, descent;
-  float size;
+  int x, width;
+  float y, height, ascent, descent, baseline, size;
+  float capital, small; /* How high a T and an x are on Android, or 0. */
   const char *text;
   size_t length;
 } LayoutTextLine;
@@ -150,6 +152,9 @@ typedef struct {
   int above, letters; /* The top and height of the font's own box, for backgrounds. */
   int top;            /* Where the text is drawn. */
   int base;           /* The baseline, or -1 where texts stand in the middle instead. */
+  /* In a paragraph of Android: where the baseline is without rounding, and the pixels
+   * of the display in a unit. Zero elsewhere. */
+  float exact, density;
 } LayoutLine;
 
 /* A line of HEIGHT, or below 0 one of `line-height: normal`. A page makes it from the
@@ -159,6 +164,8 @@ int layout_line_height(const Style *style, float size, int font, int weight,
                        int italic);
 /* The same between two lines of a field, which a window sets without those pixels. */
 int layout_field_line(const Style *style, TextFont font);
+/* How high COUNT lines of a field are. */
+int layout_field_lines(const Style *style, TextFont font, int count);
 int layout_node_text(Bundle *b, Node *node, int width, const LayoutBox *box);
 int layout_list_marked(const Bundle *b, int index);
 int layout_list_marker(Bundle *b, int index, int width, const LayoutBox *box);

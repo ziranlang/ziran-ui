@@ -30,6 +30,12 @@ static const struct {
                   {"padding-inline-end", LOGICAL_EDGE, 0, 1, "padding", ""},
                   {"padding-block-start", LOGICAL_EDGE, 1, 0, "padding", ""},
                   {"padding-block-end", LOGICAL_EDGE, 1, 1, "padding", ""},
+                  {"inset-inline", LOGICAL_EDGE, 0, 2, "", ""},
+                  {"inset-block", LOGICAL_EDGE, 1, 2, "", ""},
+                  {"inset-inline-start", LOGICAL_EDGE, 0, 0, "", ""},
+                  {"inset-inline-end", LOGICAL_EDGE, 0, 1, "", ""},
+                  {"inset-block-start", LOGICAL_EDGE, 1, 0, "", ""},
+                  {"inset-block-end", LOGICAL_EDGE, 1, 1, "", ""},
                   {"border-inline", LOGICAL_EDGE, 0, 2, "border", ""},
                   {"border-block", LOGICAL_EDGE, 1, 2, "border", ""},
                   {"border-inline-start", LOGICAL_EDGE, 0, 0, "border", ""},
@@ -198,8 +204,9 @@ int css_logical_expand(const char *name, const char *value, const Style *style,
                axis == !style->writing_mode ? "y" : "x");
     } else {
       unsigned side = edge(style, axis, out->count == 2 ? i : properties[index].side);
-      snprintf(out->properties[i], sizeof out->properties[i], "%s-%s%s",
-               properties[index].family, edges[side], properties[index].suffix);
+      const char *family = properties[index].family;
+      snprintf(out->properties[i], sizeof out->properties[i], "%s%s%s%s", family,
+               *family ? "-" : "", edges[side], properties[index].suffix);
     }
   }
   return 1;

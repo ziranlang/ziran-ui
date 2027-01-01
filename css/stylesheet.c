@@ -2551,7 +2551,7 @@ void css_compute(const CssNode *node, Style *style) {
   if (parent && !resolve_resource) {
     heir = *parent;
     heir.size = parent->text_size ? parent->text_size : 16;
-    heir.font = parent->text_font;
+    heir.font = parent->text_family;
     heir.weight = parent->text_weight ? parent->text_weight : 40;
     heir.italic = parent->text_italic;
     heir.flags |= STYLE_SIZE | STYLE_FONT | STYLE_WEIGHT | STYLE_ITALIC;
@@ -2571,7 +2571,7 @@ void css_compute(const CssNode *node, Style *style) {
       if (resolve_resource || !node->font_size) {
         inherited |= STYLE_SIZE;
       }
-      style->font = parent->font;
+      style->font = css_font_family_of(parent);
       style->weight = parent->weight;
       style->italic = parent->italic;
       style->size = parent->size;
@@ -2594,6 +2594,7 @@ void css_compute(const CssNode *node, Style *style) {
     style->overflow_wrap = parent->overflow_wrap;
     style->word_break = parent->word_break;
     style->balanced = parent->balanced;
+    style->font_setting = parent->font_setting;
     style->color = parent->color;
     style->visibility = parent->visibility;
     style->color_scheme = parent->color_scheme;
@@ -2741,8 +2742,14 @@ void css_compute(const CssNode *node, Style *style) {
                      : parent && parent->text_size              ? parent->text_size
                                                                 : 16;
   style->text_font = (style->flags & STYLE_FONT) ? style->font
-                     : parent                    ? parent->text_font
+                     : parent                    ? parent->text_family
                                                  : 0;
+  style->text_family = style->text_font;
+  if (style->font_setting || (parent && parent->font_setting)) {
+    style->font = style->text_font =
+        (unsigned char)css_font_set(style->text_family, style->font_setting);
+    style->flags |= STYLE_FONT;
+  }
   style->text_weight = (style->flags & STYLE_WEIGHT)   ? style->weight
                        : parent && parent->text_weight ? parent->text_weight
                                                        : 40;

@@ -1798,7 +1798,8 @@ int css_property_inherits(const char *p) {
          !strcasecmp(p, "pointer-events") || !strcasecmp(p, "visibility") ||
          !strcasecmp(p, "color-scheme") || !strcasecmp(p, "text-transform") ||
          !strcasecmp(p, "list-style") || !strcasecmp(p, "list-style-type") ||
-         !strcasecmp(p, "list-style-position") || !strcasecmp(p, "text-underline-offset");
+         !strcasecmp(p, "list-style-position") ||
+         !strcasecmp(p, "text-underline-offset") || css_font_setting_part(p) >= 0;
 }
 
 static int inherit_property(const char *p, Style *style, const Style *parent) {
@@ -1895,7 +1896,7 @@ static int inherit_property(const char *p, Style *style, const Style *parent) {
     style->size_fixed = from->size_fixed;
   } else if (!strcasecmp(p, "font-family")) {
     inherit_fields(style, from, STYLE_FONT);
-    style->font = from->font;
+    style->font = css_font_family_of(from);
     style->monospace = from->monospace;
   } else if (!strcasecmp(p, "font-weight")) {
     inherit_fields(style, from, STYLE_WEIGHT);
@@ -1959,6 +1960,8 @@ static int inherit_property(const char *p, Style *style, const Style *parent) {
     style->word_break = from->word_break;
   } else if (!strcasecmp(p, "text-wrap") || !strcasecmp(p, "text-wrap-style")) {
     style->balanced = from->balanced;
+  } else if (css_font_setting_part(p) >= 0) {
+    css_font_setting_take(style, from, css_font_setting_part(p));
   } else if (!strcasecmp(p, "text-overflow")) {
     style->text_overflow = from->text_overflow;
   } else if (!strcasecmp(p, "cursor")) {
@@ -4108,12 +4111,28 @@ static int apply_prop(const char *prop, const char *value, Style *style,
       reset = *parent;
     } else if (parent && strcasecmp(v, "initial")) {
       reset.text_paint = parent->text_paint;
-      static const char *const inherited[] = {
-          "font-size",      "font-family",    "font-weight",    "font-style",
-          "line-height",    "letter-spacing", "word-spacing",   "border-collapse",
-          "fill",           "text-align",     "white-space",    "cursor",
-          "pointer-events", "visibility",     "color-scheme",   "text-transform",
-          "overflow-wrap",  "word-break",     "scrollbar-color", "text-underline-offset"};
+      static const char *const inherited[] = {"font-size",
+                                              "font-family",
+                                              "font-weight",
+                                              "font-style",
+                                              "line-height",
+                                              "letter-spacing",
+                                              "word-spacing",
+                                              "border-collapse",
+                                              "fill",
+                                              "text-align",
+                                              "white-space",
+                                              "cursor",
+                                              "pointer-events",
+                                              "visibility",
+                                              "color-scheme",
+                                              "text-transform",
+                                              "overflow-wrap",
+                                              "word-break",
+                                              "scrollbar-color",
+                                              "text-underline-offset",
+                                              "font-variation-settings",
+                                              "font-feature-settings"};
       for (size_t i = 0; i < sizeof inherited / sizeof *inherited; i++) {
         inherit_property(inherited[i], &reset, parent);
       }
@@ -4131,6 +4150,12 @@ static int apply_prop(const char *prop, const char *value, Style *style,
     result = css_effect_declaration(p, v, style, parent, &image_context);
     if (!result) {
       result = css_text_wrap(p, v, style, parent);
+    }
+    if (!result) {
+      result = css_font_settings(p, v, style, parent);
+    }
+    if (!result) {
+      result = css_paragraph(p, v, style);
     }
     break;
   }
@@ -5616,7 +5641,8 @@ void css_declarations(const CssProperty *decls, Style *style, const Style *paren
     Style before = *style;
     Style candidate = *style;
     /* The prepasses have already resolved both across the whole cascade. */
-    int resolved = !strcasecmp(decl->name, "color") || !strcasecmp(decl->name, "color-scheme");
+    int resolved =
+        !strcasecmp(decl->name, "color") || !strcasecmp(decl->name, "color-scheme");
     Style *target = resolved ? &candidate : style;
     if (!apply_prop(decl->name, decl->value, target, parent, source, scope)) {
       *style = before;

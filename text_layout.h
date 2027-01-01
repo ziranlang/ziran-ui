@@ -11,6 +11,13 @@ typedef struct {
 
 typedef struct {
   size_t start, end, next;
+  /* What a platform that breaks the lines says of them, in pixels of the display:
+   * how far the letters reach from the baseline, and how much more the font wants. */
+  int ascent, descent, top, bottom;
+  int hyphen; /* The line ends inside a word. */
+  int told;   /* The platform says so. */
+  size_t cut,
+      rest; /* It puts a mark for the text between these, unless they are equal. */
 } TextLine;
 
 typedef struct {
@@ -19,8 +26,15 @@ typedef struct {
   unsigned long color;
   unsigned decoration; /* 1 underline, 2 strike; metrics remain unchanged. */
   int box_width;       /* A single inline object replaces this run's UTF-8 scalar. */
+  int box_height;      /* Only a paragraph of Android asks for it. */
   int frame;           /* The TextFrame around it, counted from 1, or 0. */
 } TextRun;
+
+/* How Android sets a paragraph, apart from the bits of its TextBreakMode. */
+typedef struct {
+  float line_height; /* Or 0. */
+  int most;          /* How many lines show, or 0 for all. */
+} TextParagraph;
 
 /* An element that sets the direction of its text: the BidiType that opens it, and the
  * frame around it. */
@@ -43,6 +57,7 @@ typedef struct {
   char *scratch;
   size_t length, count, capacity;
   int first_advance;
+  TextParagraph paragraph;
   TextLine *lines;
   TextLine first; /* Single-line layouts point here and stay at their init address. */
   TextFont font;
@@ -72,7 +87,16 @@ typedef enum {
   TEXT_KEEP_WORDS = 4, /* A word that is too long sticks out of the line. */
   TEXT_BREAK_ALL = 8,  /* word-break: break-all */
   TEXT_KEEP_ALL = 16,  /* word-break: keep-all */
-  TEXT_BALANCE = 32    /* text-wrap-style: balance */
+  TEXT_BALANCE = 32,   /* text-wrap-style: balance */
+  TEXT_PARAGRAPH = 64, /* Android's own line breaking, where there is one. */
+  TEXT_GREEDY = 128,   /* Its simple way. */
+  TEXT_HYPHENS = 256,
+  TEXT_HYPHENS_FULL = 512,
+  TEXT_BARE = 1024, /* Without the room the font wants around its letters. */
+  /* What an ellipsis replaces when more lines follow. */
+  TEXT_CUT_HEAD = 2048,
+  TEXT_CUT_MIDDLE = 4096,
+  TEXT_CUT_TAIL = 8192
 } TextBreakMode;
 
 /* Reuses line offsets for identical rendered text, metrics and wrap width. */
@@ -83,7 +107,7 @@ void text_layout_init_cached(TextLayout *, const char *, int width, TextBreakMod
                              TextFont, const TextRun *, size_t run_count);
 void text_layout_init_flow(TextLayout *, const char *, int width, TextBreakMode mode,
                            TextFont, const TextRun *, size_t run_count,
-                           int first_advance);
+                           int first_advance, TextParagraph paragraph);
 /* The narrowest width that holds every piece no line can break. */
 int text_layout_minimum(const char *, TextBreakMode mode, TextFont, const TextRun *,
                         size_t run_count);

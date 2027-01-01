@@ -149,6 +149,8 @@ void css_cache_clear(void);
 int css_text_property(const char *, const char *, Style *);
 int css_clamp_property(const char *, const char *, Style *, const Style *);
 int css_text_wrap(const char *, const char *, Style *, const Style *);
+/* -zx-paragraph, which sets a text as Android does. */
+int css_paragraph(const char *, const char *, Style *);
 int css_shadows(const char *, BoxShadows *, const Style *, const Style *);
 int css_container_size_matches(const char *, int, int, int);
 int css_media_configure(const char *, const char *);

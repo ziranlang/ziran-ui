@@ -35,7 +35,7 @@ static void line(TextLayout *layout, size_t start, size_t end, size_t next) {
     layout->lines = lines;
     layout->capacity = capacity;
   }
-  layout->lines[layout->count++] = (TextLine){start, end, next};
+  layout->lines[layout->count++] = (TextLine){.start = start, .end = end, .next = next};
 }
 
 int text_font_width(TextFont f, const char *text) {
@@ -391,7 +391,8 @@ static TextLine measure_row(TextLayout *layout, size_t start, int width,
       int hit = 0;
       row = find_row(text + start, available, width, font, &hit);
       if (hit) {
-        return (TextLine){start, start + row->end, start + row->next};
+        return (TextLine){
+            .start = start, .end = start + row->end, .next = start + row->next};
       }
     }
   }
@@ -459,7 +460,7 @@ static TextLine measure_row(TextLayout *layout, size_t start, int width,
     row->next = (unsigned char)(next - start);
     memcpy(row->bytes, text + start, checked);
   }
-  return (TextLine){start, at, next};
+  return (TextLine){.start = start, .end = at, .next = next};
 }
 
 static void layout_lines(TextLayout *layout, int width, TextBreakMode mode,
@@ -482,6 +483,111 @@ static void layout_lines(TextLayout *layout, int width, TextBreakMode mode,
     start = row.next;
   }
 }
+
+#ifdef __ANDROID__
+enum { PARAGRAPH_RUNS = 32 };
+
+/* Lets Android break the lines. One line of plain letters that fits needs no question,
+ * for it has the height of its font. */
+static int paragraph_lines(TextLayout *layout, int width, TextBreakMode mode) {
+  const char *text = layout->text;
+  if (!(mode & TEXT_PARAGRAPH) || layout->first_advance || width < 1 ||
+      layout->run_count > PARAGRAPH_RUNS) {
+    return 0;
+  }
+  int plain = 1;
+  size_t last = layout->length;
+  for (size_t i = 0; plain && i < layout->length; i++) {
+    const unsigned char c = (unsigned char)text[i];
+    /* The system's own font has the Latin letters up to U+017F. */
+    plain =
+        (c >= ' ' && c < 127) ||
+        (!layout->font.font && !layout->run_count &&
+         ((c >= 0xc3 && c <= 0xc5) || (c >= 0x80 && c < 0xc0 && i && text[i - 1] < 0)));
+  }
+  while (last && text[last - 1] == ' ') {
+    last--;
+  }
+  if (plain && text_layout_width(layout, 0, last) <= width) {
+    line(layout, 0, layout->length, layout->length);
+    return 1;
+  }
+  PlatformRun runs[PARAGRAPH_RUNS];
+  const int count = layout->run_count ? (int)layout->run_count : 1;
+  size_t byte = 0;
+  int units = 0;
+  for (int i = 0; i < count; i++) {
+    const TextRun own = {.end = layout->length, .font = layout->font};
+    const TextRun *run = layout->run_count ? &layout->runs[i] : &own;
+    for (; byte < run->end; byte++) {
+      const unsigned char c = (unsigned char)text[byte];
+      units += ((c & 0xc0) != 0x80) + (c >= 0xf0);
+    }
+    runs[i] = (PlatformRun){units,
+                            run->font.font,
+                            run->font.weight,
+                            run->font.italic,
+                            run->box_width ? (float)run->box_height : run->font.size,
+                            run->font.spacing,
+                            run->box_width};
+  }
+  const unsigned how = (mode & TEXT_GREEDY    ? PLATFORM_LINES_SIMPLE
+                        : mode & TEXT_BALANCE ? PLATFORM_LINES_BALANCED
+                                              : 0) |
+                       (mode & TEXT_HYPHENS ? PLATFORM_HYPHENS : 0) |
+                       (mode & TEXT_HYPHENS_FULL ? PLATFORM_HYPHENS_FULL : 0) |
+                       (mode & TEXT_BARE ? PLATFORM_LINES_BARE : 0) |
+                       (mode & TEXT_CUT_HEAD     ? PLATFORM_CUT_HEAD
+                        : mode & TEXT_CUT_MIDDLE ? PLATFORM_CUT_MIDDLE
+                        : mode & TEXT_CUT_TAIL   ? PLATFORM_CUT_TAIL
+                                                 : 0);
+  const PlatformParagraph way = {width, how, layout->paragraph.line_height,
+                                 layout->paragraph.most};
+  PlatformLine *told;
+  const int lines = platform_paragraph(text, &way, runs, count, &told);
+  size_t start = 0;
+  byte = 0;
+  units = 0;
+  for (int i = 0; i < lines; i++) {
+    size_t cut = 0, rest = 0;
+    for (;; byte = next_point(text, byte)) {
+      cut = units <= told[i].cut ? byte : cut;
+      rest = units <= told[i].rest ? byte : rest;
+      if (units >= told[i].end || byte >= layout->length) {
+        break;
+      }
+      units += 1 + ((unsigned char)text[byte] >= 0xf0);
+    }
+    size_t end = byte;
+    while (end > start && (text[end - 1] == '\n' || text[end - 1] == '\r') &&
+           byte - end < 2) {
+      end--;
+    }
+    line(layout, start, end, byte);
+    TextLine *row = &layout->lines[layout->count - 1];
+    row->ascent = told[i].ascent;
+    row->descent = told[i].descent;
+    row->top = told[i].top;
+    row->bottom = told[i].bottom;
+    row->hyphen = told[i].hyphen;
+    row->told = 1;
+    if (told[i].cut < told[i].rest) {
+      row->cut = cut;
+      row->rest = rest;
+    }
+    start = byte;
+  }
+  free(told);
+  return lines;
+}
+#else
+static int paragraph_lines(TextLayout *layout, int width, TextBreakMode mode) {
+  (void)layout;
+  (void)width;
+  (void)mode;
+  return 0;
+}
+#endif
 
 enum { BALANCED_BYTES = 4096 };
 
@@ -553,11 +659,12 @@ typedef struct {
   uint64_t hash, used;
   size_t length, line_count, run_count;
   int width, first_advance;
+  TextParagraph paragraph;
   TextBreakMode mode;
   TextFont font;
   char *text;
   TextRun *runs;
-  TextLine *lines;
+  TextLine *lines, first; /* FIRST alone needs no room. */
 } CachedWrap;
 
 static CachedWrap wraps[WRAP_CACHE_SLOTS];
@@ -582,6 +689,8 @@ static int wrap_matches(const CachedWrap *wrap, const TextLayout *layout, int wi
                         TextBreakMode mode, uint64_t hash) {
   if (wrap->hash != hash || wrap->length != layout->length || wrap->width != width ||
       wrap->mode != mode || wrap->first_advance != layout->first_advance ||
+      wrap->paragraph.line_height != layout->paragraph.line_height ||
+      wrap->paragraph.most != layout->paragraph.most ||
       wrap->run_count != layout->run_count || !same_font(wrap->font, layout->font) ||
       memcmp(wrap->text, layout->text, layout->length)) {
     return 0;
@@ -589,6 +698,7 @@ static int wrap_matches(const CachedWrap *wrap, const TextLayout *layout, int wi
   for (size_t i = 0; i < layout->run_count; i++) {
     if (wrap->runs[i].end != layout->runs[i].end ||
         wrap->runs[i].box_width != layout->runs[i].box_width ||
+        wrap->runs[i].box_height != layout->runs[i].box_height ||
         !same_font(wrap->runs[i].font, layout->runs[i].font)) {
       return 0;
     }
@@ -609,13 +719,16 @@ static void *wrap_copy(const void *source, size_t bytes) {
 
 static void flow_lines(TextLayout *layout, const char *text, int width,
                        TextBreakMode mode, TextFont font, const TextRun *runs,
-                       size_t run_count, int first_advance) {
+                       size_t run_count, int first_advance, TextParagraph paragraph) {
   init_layout(layout, text, font, runs, run_count);
   layout->first_advance = first_advance;
+  layout->paragraph = paragraph;
   size_t length = layout->length;
   if (mode < TEXT_WRAP || length < 2 || length > WRAP_CACHE_BYTES ||
       run_count > WRAP_CACHE_RUNS) {
-    layout_lines(layout, width, mode, 0);
+    if (!paragraph_lines(layout, width, mode)) {
+      layout_lines(layout, width, mode, 0);
+    }
     return;
   }
   /* Offsets depend on the original wrapping metrics and bytes, but not where
@@ -638,7 +751,7 @@ static void flow_lines(TextLayout *layout, const char *text, int width,
     if (wrap_matches(slot, layout, width, mode, hash)) {
       slot->used = ++wrap_clock;
       if (slot->line_count == 1) {
-        layout->first = (TextLine){0, length, length};
+        layout->first = slot->first;
       } else {
         layout->lines = wrap_copy(slot->lines, slot->line_count * sizeof *slot->lines);
       }
@@ -649,9 +762,11 @@ static void flow_lines(TextLayout *layout, const char *text, int width,
       wrap = slot;
     }
   }
-  layout_lines(layout, width, mode, 0);
-  if (mode & TEXT_BALANCE) {
-    text_layout_balance(layout, width, mode);
+  if (!paragraph_lines(layout, width, mode)) {
+    layout_lines(layout, width, mode, 0);
+    if (mode & TEXT_BALANCE) {
+      text_layout_balance(layout, width, mode);
+    }
   }
   if (layout->count <= WRAP_CACHE_LINES) {
     wrap_dispose(wrap);
@@ -663,8 +778,10 @@ static void flow_lines(TextLayout *layout, const char *text, int width,
         .run_count = run_count,
         .width = width,
         .first_advance = first_advance,
+        .paragraph = paragraph,
         .mode = mode,
         .font = font,
+        .first = layout->lines[0],
         .text = wrap_copy(text, length),
         .runs = wrap_copy(runs, run_count * sizeof *runs),
         .lines = layout->count == 1
@@ -675,17 +792,20 @@ static void flow_lines(TextLayout *layout, const char *text, int width,
 
 void text_layout_init_flow(TextLayout *layout, const char *text, int width,
                            TextBreakMode mode, TextFont font, const TextRun *runs,
-                           size_t run_count, int first_advance) {
-  flow_lines(layout, text, width, mode, font, runs, run_count, first_advance);
-  /* A break at the end of the text starts no line of its own. */
-  layout->count -=
-      layout->count > 1 && layout->lines[layout->count - 1].start == layout->length;
+                           size_t run_count, int first_advance,
+                           TextParagraph paragraph) {
+  flow_lines(layout, text, width, mode, font, runs, run_count, first_advance,
+             paragraph);
+  /* A break at the end of the text starts no line of its own, but on Android. */
+  layout->count -= layout->count > 1 && !(mode & TEXT_PARAGRAPH) &&
+                   layout->lines[layout->count - 1].start == layout->length;
 }
 
 void text_layout_init_cached(TextLayout *layout, const char *text, int width,
                              TextBreakMode mode, TextFont font, const TextRun *runs,
                              size_t run_count) {
-  text_layout_init_flow(layout, text, width, mode, font, runs, run_count, 0);
+  text_layout_init_flow(layout, text, width, mode, font, runs, run_count, 0,
+                        (TextParagraph){0});
 }
 
 int text_layout_minimum(const char *text, TextBreakMode mode, TextFont font,
