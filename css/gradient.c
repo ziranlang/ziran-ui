@@ -887,25 +887,56 @@ static int ramp_make(const CssGradientPaint *p) {
   return 1;
 }
 
-/* Along a row the distance falls to the center and then rises, so the place in the
- * table only moves by a few entries at each pixel. */
+/* Colors the pixels from FIRST, COUNT of them in steps of STEP away from the center, so
+ * that the place in the table only moves up. */
+static void radial_walk(const CssGradientPaint *p, double x, double down, int first,
+                        int step, unsigned count, uint32_t *pixels) {
+  const RampChange *changes = ramp.changes;
+  double across = x + first - p->center_x, square = across * across + down * down;
+  unsigned at = 0, end = ramp.count;
+  while (at < end) {
+    unsigned middle = at + (end - at) / 2;
+    if (square >= changes[middle].high) {
+      at = middle + 1;
+    } else {
+      end = middle;
+    }
+  }
+  double low = at < ramp.count ? changes[at].low : INFINITY;
+  double high = at < ramp.count ? changes[at].high : INFINITY;
+  uint32_t color = at ? changes[at - 1].color : ramp.center;
+  for (int i = first; count; i += step, count--) {
+    across = x + i - p->center_x;
+    square = across * across + down * down;
+    while (square >= high) {
+      color = changes[at++].color;
+      low = at < ramp.count ? changes[at].low : INFINITY;
+      high = at < ramp.count ? changes[at].high : INFINITY;
+    }
+    pixels[i] = square >= low ? position_color(p, sqrt(square)) : color;
+  }
+}
+
+/* Along a row the distance falls to the center and then rises. */
 static void radial_run(const CssGradientPaint *p, double x, double y, unsigned from,
                        unsigned to, uint32_t *pixels) {
   double down = (y - p->center_y) * p->radius_x / p->radius_y;
-  const RampChange *changes = ramp.changes;
-  unsigned at = ramp.count;
-  for (unsigned i = from; i < to; i++) {
-    double across = x + i - p->center_x, square = across * across + down * down;
-    while (at && square < changes[at - 1].high) {
-      at--;
+  double twice = 2 * (p->center_x - x), split = ceil(twice / 2);
+  unsigned middle = split <= from ? from : split >= to ? to : (unsigned)split;
+  if (middle < to) {
+    radial_walk(p, x, down, (int)middle, 1, to - middle, pixels);
+  }
+  unsigned left = middle;
+  /* With whole or half positions both sides have the same distances exactly. */
+  if (fabs(x) < 1 << 24 && fabs(p->center_x) < 1 << 24 && 2 * x == floor(2 * x) &&
+      2 * p->center_x == floor(2 * p->center_x)) {
+    while (left > from && twice - (left - 1) < to) {
+      left--;
+      pixels[left] = pixels[(unsigned)(twice - left)];
     }
-    while (at < ramp.count && square >= changes[at].high) {
-      at++;
-    }
-    pixels[i] = at < ramp.count && square >= changes[at].low
-                    ? position_color(p, sqrt(square))
-                : at ? changes[at - 1].color
-                     : ramp.center;
+  }
+  if (left > from) {
+    radial_walk(p, x, down, (int)left - 1, -1, left - from, pixels);
   }
 }
 
@@ -930,12 +961,14 @@ void css_gradient_row(const CssGradientPaint *p, double x, double y, unsigned co
   if (table) {
     radial_run(p, x, y, from, to, pixels);
   }
-  for (unsigned i = 0; i < count; i++) {
-    if (i < from || i >= to) {
-      pixels[i] = outside;
-    } else if (!table) {
-      pixels[i] = css_gradient_sample(p, x + i, y);
-    }
+  for (unsigned i = from; !table && i < to; i++) {
+    pixels[i] = css_gradient_sample(p, x + i, y);
+  }
+  for (unsigned i = 0; i < from; i++) {
+    pixels[i] = outside;
+  }
+  for (unsigned i = to; i < count; i++) {
+    pixels[i] = outside;
   }
 }
 
